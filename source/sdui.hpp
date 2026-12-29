@@ -15,6 +15,7 @@ const char* sdui_get_last_error();
 void sdui_clear_last_error();
 
 void sdui_set_kbd(bool show);
+void sdui_draw_login_prompt(const char* prompt, const char* value, bool mask);
 void sdui_set_status_line(const char* text, u8 color);
 void sdui_handle_line(const char* rawLine);
 void sdui_tick();

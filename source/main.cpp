@@ -15,6 +15,7 @@ static void get_user_input(const char* prompt, char* buffer, int maxLen, bool ma
 
     int index = 0;
     buffer[0] = '\0';
+    sdui_draw_login_prompt(prompt, buffer, mask);
     while (1) {
         swiWaitForVBlank();
         sfx_tick();
@@ -23,15 +24,18 @@ static void get_user_input(const char* prompt, char* buffer, int maxLen, bool ma
         if (c == '\n') {
             buffer[index] = '\0';
             printf("\n");
+            sdui_draw_login_prompt("", "", false);
             break;
         } else if (c == '\b' && index > 0) {
             index--;
             buffer[index] = '\0';
             printf("\b \b");
+            sdui_draw_login_prompt(prompt, buffer, mask);
         } else if (c >= 32 && c <= 126 && index < maxLen - 1) {
             buffer[index++] = (char)c;
             buffer[index] = '\0';
             printf("%c", mask ? '*' : (char)c);
+            sdui_draw_login_prompt(prompt, buffer, mask);
         }
     }
 }

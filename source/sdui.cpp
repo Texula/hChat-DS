@@ -13,7 +13,6 @@ static const int CHAT_CAP = 64;
 static const int CHAT_ROWS = 20; // screen rows 2..21
 static const int LINE_LEN = 36;
 static const int INPUT_CAP = 120;
-static const int KBD_FIRST_ROW = 14; // defaultKeyboard occupies y=112..191 (rows 14..23)
 
 static const u8 TAB_X[MAX_TABS] = { 0, 5, 10, 15, 20, 26 };
 static const u8 TAB_W[MAX_TABS] = { 5, 5,  5,  5,  6,  6 };
@@ -43,6 +42,17 @@ static PrintConsole g_subCon;
 static int g_topBg1 = -1;
 static int g_subBg1 = -1;
 static Keyboard* g_kb = NULL;
+
+static inline int kbd_first_row() {
+    if (g_kb && g_kb->offset_y < 0) {
+        return (-g_kb->offset_y) / 8;
+    }
+    return 14; // defaultKeyboard occupies y=112..191 (rows 14..23)
+}
+
+static inline int kbd_input_row() {
+    return kbd_first_row() - 1; // row 13, directly above the keyboard
+}
 
 static SduiTab g_tabs[MAX_TABS];
 static SduiBtn g_btns[MAX_BTNS];
@@ -173,7 +183,9 @@ static void clear_bg_rows(int bgId, int yStart, int yEnd) {
     u16* map = bgGetMapPtr(bgId);
     for (int y = yStart; y <= yEnd; y++) {
         if (y < 0 || y >= 24) continue;
-        memset(map + y * 32, 0, 32 * sizeof(u16));
+        for (int x = 0; x < 32; x++) {
+            map[y * 32 + x] = 0;
+        }
     }
 }
 
@@ -324,6 +336,10 @@ static void draw_input_row() {
         }
         snprintf(line, sizeof(line), "> %.30s", show);
         con_write_row(&g_topCon, 0, 23, 32, 7, line, false);
+
+        int subRow = kbd_input_row();
+        fill_bg_rect(g_subBg1, 0, subRow, 32, 1, 8, false);
+        con_write_row(&g_subCon, 0, subRow, 32, 7, line, true);
     } else {
         con_write_row(&g_topCon, 0, 23, 32, 6, "L/R:Tabs  Stylus:Tap", false);
     }
@@ -347,10 +363,11 @@ static void draw_tab_bar() {
 }
 
 static void draw_button(const SduiBtn& b) {
-    if (g_kbdVisible && b.y >= KBD_FIRST_ROW) return;
+    int limitRow = g_kbdVisible ? kbd_input_row() : 24;
+    if (b.y >= limitRow) return;
     int maxH = b.h;
-    if (g_kbdVisible && b.y + maxH > KBD_FIRST_ROW) {
-        maxH = KBD_FIRST_ROW - b.y;
+    if (b.y + maxH > limitRow) {
+        maxH = limitRow - b.y;
     }
     if (maxH <= 0) return;
 
@@ -367,7 +384,8 @@ static void draw_button(const SduiBtn& b) {
 }
 
 static void draw_bar(const SduiBar& bar) {
-    if (g_kbdVisible && bar.y >= KBD_FIRST_ROW) return;
+    int limitRow = g_kbdVisible ? kbd_input_row() : 24;
+    if (bar.y >= limitRow) return;
     int inner = (int)bar.w - 2;
     if (inner < 2) inner = 2;
     int pct = bar.pct > 100 ? 100 : bar.pct;
@@ -398,12 +416,10 @@ static void draw_bar(const SduiBar& bar) {
 }
 
 static void clear_sub_body() {
-    int lastRow = g_kbdVisible ? (KBD_FIRST_ROW - 1) : 23;
     clear_bg_rows(g_subBg1, 3, 23);
     for (int r = 3; r <= 23; r++) {
         con_clear_row(&g_subCon, r);
     }
-    (void)lastRow;
 }
 
 static void redraw_sub_body() {
@@ -428,6 +444,12 @@ void sdui_init() {
     vramSetBankA(VRAM_A_MAIN_BG);
     vramSetBankC(VRAM_C_SUB_BG);
 
+    // Wipe leftover VRAM / palettes from TWiLight Menu++ / nds-bootstrap
+    dmaFillWords(0, BG_GFX, 128 * 1024);
+    dmaFillWords(0, BG_GFX_SUB, 128 * 1024);
+    dmaFillHalfWords(0, BG_PALETTE, 512);
+    dmaFillHalfWords(0, BG_PALETTE_SUB, 512);
+
     // Top Screen: BG0 text console (mapBase 30, tileBase 0), BG1 bars (mapBase 29, tileBase 1)
     consoleInit(&g_topCon, 0, BgType_Text4bpp, BgSize_T_256x256, 30, 0, true, true);
     bgSetPriority(g_topCon.bgId, 0);
@@ -450,8 +472,13 @@ void sdui_init() {
     g_kb = keyboardGetDefault();
     keyboardInit(g_kb, 3, BgType_Text4bpp, BgSize_T_256x512, 20, 0, false, true);
     g_kb->scrollSpeed = 0; // Must be set AFTER keyboardInit's internal memcpy
-    bgSetScroll(g_kb->background, 0, 0);
     bgSetPriority(g_kb->background, 2);
+
+    // Clear unused rows (10..63) of the keyboard's 256x512 map so wrap-around rows stay blank
+    u16* kbMap = bgGetMapPtr(g_kb->background);
+    for (int i = 32 * 10; i < 32 * 64; i++) {
+        kbMap[i] = 0;
+    }
 
     // Apply box tiles & palettes 1..8 AFTER keyboardInit so Palette 0 stays intact
     init_box_tiles_and_palettes(bgGetGfxPtr(g_subBg1), BG_PALETTE_SUB);
@@ -459,6 +486,7 @@ void sdui_init() {
     g_kbdVisible = true;
     keyboardShow();
     bgShow(g_kb->background);
+    bgSetScroll(g_kb->background, g_kb->offset_x, g_kb->offset_y);
     bgUpdate();
 
     consoleSelect(&g_topCon);
@@ -532,13 +560,14 @@ void sdui_set_kbd(bool show) {
     g_kbdVisible = show;
     if (g_kb) {
         if (show) {
-            clear_bg_rows(g_subBg1, KBD_FIRST_ROW, 23);
-            for (int r = KBD_FIRST_ROW; r < 24; r++) {
+            int firstRow = kbd_first_row();
+            clear_bg_rows(g_subBg1, firstRow, 23);
+            for (int r = firstRow; r < 24; r++) {
                 con_clear_row(&g_subCon, r);
             }
             keyboardShow();
             bgShow(g_kb->background);
-            bgSetScroll(g_kb->background, 0, 0);
+            bgSetScroll(g_kb->background, g_kb->offset_x, g_kb->offset_y);
         } else {
             keyboardHide();
             bgHide(g_kb->background);
@@ -549,6 +578,33 @@ void sdui_set_kbd(bool show) {
         redraw_sub_body();
         draw_input_row();
     }
+}
+
+void sdui_draw_login_prompt(const char* prompt, const char* value, bool mask) {
+    int inputRow = kbd_input_row();
+    int promptRow = inputRow - 1;
+    if (promptRow < 0) return;
+
+    clear_bg_rows(g_subBg1, promptRow, inputRow);
+    con_clear_row(&g_subCon, promptRow);
+    con_clear_row(&g_subCon, inputRow);
+
+    if (prompt && prompt[0]) {
+        con_write_row(&g_subCon, 0, promptRow, 32, 6, prompt, true);
+    }
+
+    char display[33];
+    int len = value ? (int)strlen(value) : 0;
+    if (len > 30) len = 30;
+    display[0] = '>';
+    display[1] = ' ';
+    for (int i = 0; i < len; i++) {
+        display[2 + i] = mask ? '*' : value[i];
+    }
+    display[2 + len] = '\0';
+
+    fill_bg_rect(g_subBg1, 0, inputRow, 32, 1, 8, false);
+    con_write_row(&g_subCon, 0, inputRow, 32, 7, display, true);
 }
 
 void sdui_set_status_line(const char* text, u8 color) {
@@ -840,7 +896,7 @@ void sdui_update_input(u32 keysDownMask) {
                     break;
                 }
             }
-        } else if (!g_kbdVisible || ty < KBD_FIRST_ROW) {
+        } else if (!g_kbdVisible || ty < kbd_input_row()) {
             for (int i = 0; i < g_btnCount; i++) {
                 const SduiBtn& b = g_btns[i];
                 if (b.enabled && tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.h) {
