@@ -144,6 +144,31 @@ static float g_camZ = 5.2f * M2U;
 
 static RemotePlayer g_remotes[MAX_REMOTES];
 
+// Precomputed integer/fixed-point ground grid & prop transform caches (zero per-tile floats)
+static const int GRID_GX_MIN = -12;
+static const int GRID_GX_MAX = 12;
+static const int GRID_NX = GRID_GX_MAX - GRID_GX_MIN + 1; // 25
+static const int GRID_GZ_MIN = -9;
+static const int GRID_GZ_MAX = 9;
+static const int GRID_NZ = GRID_GZ_MAX - GRID_GZ_MIN + 1; // 19
+
+static u8  g_groundSurf[GRID_NZ][GRID_NX];
+static v16 g_gridVx[GRID_NX + 1]; // world X / 8 in v16 (1.3.12)
+static v16 g_gridVz[GRID_NZ + 1]; // world Z / 8 in v16 (1.3.12)
+static s32 g_gridCxF32[GRID_NX];  // cell center X in f32 (20.12)
+static s32 g_gridCzF32[GRID_NZ];  // cell center Z in f32 (20.12)
+
+struct CachedProp {
+    u8 propId;
+    s32 x3f, y3f, yShadow3f, z3f, sf;
+};
+static CachedProp g_cachedProps[NUM_PROPS];
+
+// Precomputed NW wooden pier fixed-point constants
+static s32 g_pierXF32 = 0;
+static s32 g_pierZF32 = 0;
+static s32 g_pierFrontZF32 = 0;
+
 // Camera basis cache for floating nametag projection
 static float g_camFwdY = 0.0f, g_camFwdZ = -1.0f;
 static float g_camUpY = 1.0f, g_camUpZ = 0.0f;
@@ -347,9 +372,47 @@ static void upload_all_3d_textures() {
     }
 }
 
+static int classify_ground_cell(int gx, int gz, float xm, float zm);
+
+static void init_scene_caches() {
+    for (int ix = 0; ix <= GRID_NX; ix++) {
+        float x = (GRID_GX_MIN + ix - 0.5f) * 1.8f;
+        g_gridVx[ix] = floattov16(x / 8.0f);
+    }
+    for (int iz = 0; iz <= GRID_NZ; iz++) {
+        float z = (GRID_GZ_MIN + iz - 0.5f) * 1.8f;
+        g_gridVz[iz] = floattov16(z / 8.0f);
+    }
+    for (int iz = 0; iz < GRID_NZ; iz++) {
+        int gz = GRID_GZ_MIN + iz;
+        float cz = gz * 1.8f;
+        g_gridCzF32[iz] = floattof32(cz);
+        float zm = cz / M2U;
+        for (int ix = 0; ix < GRID_NX; ix++) {
+            int gx = GRID_GX_MIN + ix;
+            float cx = gx * 1.8f;
+            if (iz == 0) g_gridCxF32[ix] = floattof32(cx);
+            g_groundSurf[iz][ix] = (u8)classify_ground_cell(gx, gz, cx / M2U, zm);
+        }
+    }
+    for (int i = 0; i < NUM_PROPS; i++) {
+        const PropInstance& inst = PLAZA_PROPS[i];
+        CachedProp& cp = g_cachedProps[i];
+        cp.propId = inst.propId;
+        cp.x3f = floattof32(inst.xm * M2U);
+        cp.y3f = floattof32(inst.y);
+        cp.yShadow3f = floattof32(inst.y + 0.06f);
+        cp.z3f = floattof32(inst.zm * M2U);
+        cp.sf = (s32)((s64)PLAZA_MODELS[inst.propId].scaleF32 * floattof32(inst.scale) >> 12);
+    }
+    g_pierXF32 = floattof32(-8.55f * M2U);
+    g_pierZF32 = floattof32(-5.0f * M2U);
+    g_pierFrontZF32 = floattof32(-5.0f * M2U + 1.15f);
+}
+
 void world_init() {
     if (g_inited) return;
-    vramSetBankD(VRAM_D_TEXTURE_SLOT0);
+    vramSetBankD(VRAM_D_TEXTURE); // VRAM_D_TEXTURE_SLOT3 (matches libnds glTexImage2D 0x06860000 -> Slot 3)
     vramSetBankE(VRAM_E_TEX_PALETTE);
 
     glInit();
@@ -370,6 +433,7 @@ void world_init() {
 
     upload_all_3d_textures();
     update_camera_basis();
+    init_scene_caches();
 
     memset(g_remotes, 0, sizeof(g_remotes));
     g_camX = g_selfX * M2U;
@@ -586,7 +650,8 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
         int sx = 0, sy = 0;
         float x3 = PLAZA_NPCS[i].x * M2U;
         float z3 = PLAZA_NPCS[i].z * M2U;
-        if (project_to_screen(x3, 2.0f, z3, sx, sy)) {
+        float y3 = ground_y_at(PLAZA_NPCS[i].x, PLAZA_NPCS[i].z) + 1.55f;
+        if (project_to_screen(x3, y3, z3 - 0.90f, sx, sy)) {
             draw_nametag(topCon, sx, sy, PLAZA_NPCS[i].name, PLAZA_NPCS[i].color);
         }
     }
@@ -595,7 +660,8 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
         int sx = 0, sy = 0;
         float x3 = g_remotes[i].x * M2U;
         float z3 = g_remotes[i].z * M2U;
-        if (project_to_screen(x3, 2.0f, z3, sx, sy)) {
+        float y3 = ground_y_at(g_remotes[i].x, g_remotes[i].z) + 1.55f;
+        if (project_to_screen(x3, y3, z3 - 0.90f, sx, sy)) {
             draw_nametag(topCon, sx, sy, g_remotes[i].user, 6);
         }
     }
@@ -604,20 +670,6 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
 // -----------------------------------------------------------------------------
 // Hardware 3D Rendering Helpers
 // -----------------------------------------------------------------------------
-
-static void draw_ground_quad(float cx, float y, float cz, float hw, float hd, int u0, int v0, int u1, int v1) {
-    glPushMatrix();
-    glTranslatef32(floattof32(cx), floattof32(y), floattof32(cz));
-    v16 vx = floattov16(hw);
-    v16 vz = floattov16(hd);
-    glBegin(GL_QUADS);
-        glTexCoord2t16(inttot16(u0), inttot16(v0)); glVertex3v16(-vx, 0, -vz);
-        glTexCoord2t16(inttot16(u0), inttot16(v1)); glVertex3v16(-vx, 0,  vz);
-        glTexCoord2t16(inttot16(u1), inttot16(v1)); glVertex3v16( vx, 0,  vz);
-        glTexCoord2t16(inttot16(u1), inttot16(v0)); glVertex3v16( vx, 0, -vz);
-    glEnd();
-    glPopMatrix(1);
-}
 
 static int classify_ground_cell(int gx, int gz, float xm, float zm) {
     // 1. Water (NW Lagoon & East Crystal Cove)
@@ -652,82 +704,128 @@ static void draw_terrain() {
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
     glColor3b(255, 255, 255);
 
-    const float CELL = 1.8f;
-    const float HALF = 0.9f;
-    const int wScroll = (g_waterTick / 4) & 15;
+    const s32 camXf = floattof32(g_camX);
+    const s32 camZf = floattof32(g_camZ);
+    const s32 CULL_X = floattof32(13.5f);
+    const s32 CULL_Z = floattof32(11.8f);
+
+    int izMin = GRID_NZ, izMax = -1;
+    for (int iz = 0; iz < GRID_NZ; iz++) {
+        if (abs(g_gridCzF32[iz] - camZf) <= CULL_Z) {
+            if (iz < izMin) izMin = iz;
+            if (iz > izMax) izMax = iz;
+        }
+    }
+    int ixMin = GRID_NX, ixMax = -1;
+    for (int ix = 0; ix < GRID_NX; ix++) {
+        if (abs(g_gridCxF32[ix] - camXf) <= CULL_X) {
+            if (ix < ixMin) ixMin = ix;
+            if (ix > ixMax) ixMax = ix;
+        }
+    }
 
     static const int SURF_ORDER[6] = {
         TEX_GRASS, TEX_FLOWER, TEX_BRICK, TEX_CURB, TEX_FLAGSTONE, TEX_WATER
     };
+    const int wScroll = (g_waterTick >> 2) & 15;
+    const v16 VY_GROUND = 0;
+    const v16 VY_WATER = floattov16(-0.18f / 8.0f);
 
-    // Disjoint non-overlapping ground tile grid (zero coplanar overlap)
-    for (int s = 0; s < 6; s++) {
-        int surf = SURF_ORDER[s];
-        glBindTexture(0, g_terTexIds[surf]);
-        float y = (surf == TEX_WATER) ? -0.18f : 0.0f;
+    // Disjoint non-overlapping ground tile grid batched with zero per-tile floats
+    if (izMin <= izMax && ixMin <= ixMax) {
+        glPushMatrix();
+        glScalef32(inttof32(8), inttof32(8), inttof32(8));
 
-        for (int gz = -9; gz <= 9; gz++) {
-            float cz = gz * CELL;
-            if (fabsf(cz - g_camZ) > 11.8f) continue;
-            float zm = cz / M2U;
+        for (int s = 0; s < 6; s++) {
+            int surf = SURF_ORDER[s];
+            glBindTexture(0, g_terTexIds[surf]);
+            v16 vy = (surf == TEX_WATER) ? VY_WATER : VY_GROUND;
 
-            for (int gx = -12; gx <= 12; gx++) {
-                float cx = gx * CELL;
-                if (fabsf(cx - g_camX) > 13.5f) continue;
-                float xm = cx / M2U;
+            glBegin(GL_QUADS);
+            for (int iz = izMin; iz <= izMax; iz++) {
+                v16 vz0 = g_gridVz[iz];
+                v16 vz1 = g_gridVz[iz + 1];
+                int gz = GRID_GZ_MIN + iz;
 
-                if (classify_ground_cell(gx, gz, xm, zm) != surf) continue;
+                for (int ix = ixMin; ix <= ixMax; ix++) {
+                    if (g_groundSurf[iz][ix] != surf) continue;
+                    v16 vx0 = g_gridVx[ix];
+                    v16 vx1 = g_gridVx[ix + 1];
 
-                int u0 = 0, v0 = 0, u1 = 16, v1 = 16;
-                if (surf == TEX_WATER) {
-                    u0 = wScroll; v0 = wScroll; u1 = wScroll + 16; v1 = wScroll + 16;
-                } else if (surf == TEX_FLAGSTONE) {
-                    u0 = (gx & 1) * 32; v0 = (gz & 1) * 32; u1 = u0 + 32; v1 = v0 + 32;
-                } else if (surf == TEX_CURB || surf == TEX_BRICK) {
-                    u0 = 0; v0 = 0; u1 = 32; v1 = 32;
+                    t16 u0 = 0, v0 = 0, u1 = inttot16(16), v1 = inttot16(16);
+                    if (surf == TEX_WATER) {
+                        u0 = inttot16(wScroll); v0 = inttot16(wScroll);
+                        u1 = inttot16(wScroll + 16); v1 = inttot16(wScroll + 16);
+                    } else if (surf == TEX_FLAGSTONE) {
+                        int gx = GRID_GX_MIN + ix;
+                        int su = (gx & 1) * 32;
+                        int sv = (gz & 1) * 32;
+                        u0 = inttot16(su); v0 = inttot16(sv);
+                        u1 = inttot16(su + 32); v1 = inttot16(sv + 32);
+                    } else if (surf == TEX_CURB || surf == TEX_BRICK) {
+                        u1 = inttot16(32); v1 = inttot16(32);
+                    }
+
+                    glTexCoord2t16(u0, v0); glVertex3v16(vx0, vy, vz0);
+                    glTexCoord2t16(u0, v1); glVertex3v16(vx0, vy, vz1);
+                    glTexCoord2t16(u1, v1); glVertex3v16(vx1, vy, vz1);
+                    glTexCoord2t16(u1, v0); glVertex3v16(vx1, vy, vz0);
                 }
-                draw_ground_quad(cx, y, cz, HALF, HALF, u0, v0, u1, v1);
             }
+            glEnd();
         }
+        glPopMatrix(1);
     }
 
     // Raised 3D wooden pier over NW Lagoon (0.36 above recessed -0.18 water)
+    const v16 PIER_HW = floattov16(2.55f);
+    const v16 PIER_HD = floattov16(1.15f);
+    const v16 PIER_TOP = floattov16(0.18f);
+    const v16 PIER_BOT = floattov16(-0.18f);
     glBindTexture(0, g_terTexIds[TEX_BRIDGE]);
-    float px = -8.55f * M2U;
-    float pz = -5.0f * M2U;
-    draw_ground_quad(px, 0.18f, pz, 2.55f, 1.15f, 0, 0, 32, 64);
+    glPushMatrix();
+    glTranslatef32(g_pierXF32, PIER_TOP, g_pierZF32);
+    glBegin(GL_QUADS);
+        glTexCoord2t16(inttot16(0),  inttot16(0));  glVertex3v16(-PIER_HW, 0, -PIER_HD);
+        glTexCoord2t16(inttot16(0),  inttot16(64)); glVertex3v16(-PIER_HW, 0,  PIER_HD);
+        glTexCoord2t16(inttot16(32), inttot16(64)); glVertex3v16( PIER_HW, 0,  PIER_HD);
+        glTexCoord2t16(inttot16(32), inttot16(0));  glVertex3v16( PIER_HW, 0, -PIER_HD);
+    glEnd();
+    glPopMatrix(1);
+
     // Subtle dark wooden side skirt along front edge of pier
     glColor3b(150, 120, 95);
     glPushMatrix();
-    glTranslatef32(floattof32(px), floattof32(0.0f), floattof32(pz + 1.15f));
+    glTranslatef32(g_pierXF32, 0, g_pierFrontZF32);
     glBegin(GL_QUADS);
-        glTexCoord2t16(inttot16(0),  inttot16(0));  glVertex3v16(floattov16(-2.55f), floattov16( 0.18f), 0);
-        glTexCoord2t16(inttot16(0),  inttot16(16)); glVertex3v16(floattov16(-2.55f), floattov16(-0.18f), 0);
-        glTexCoord2t16(inttot16(32), inttot16(16)); glVertex3v16(floattov16( 2.55f), floattov16(-0.18f), 0);
-        glTexCoord2t16(inttot16(32), inttot16(0));  glVertex3v16(floattov16( 2.55f), floattov16( 0.18f), 0);
+        glTexCoord2t16(inttot16(0),  inttot16(0));  glVertex3v16(-PIER_HW, PIER_TOP, 0);
+        glTexCoord2t16(inttot16(0),  inttot16(16)); glVertex3v16(-PIER_HW, PIER_BOT, 0);
+        glTexCoord2t16(inttot16(32), inttot16(16)); glVertex3v16( PIER_HW, PIER_BOT, 0);
+        glTexCoord2t16(inttot16(32), inttot16(0));  glVertex3v16( PIER_HW, PIER_TOP, 0);
     glEnd();
     glPopMatrix(1);
     glColor3b(255, 255, 255);
 }
 
 static void draw_prop_pass(bool wantTranslucent) {
+    const s32 camXf = floattof32(g_camX);
+    const s32 camZf = floattof32(g_camZ);
+    const s32 CULL_X = floattof32(15.5f);
+    const s32 CULL_Z = floattof32(13.5f);
+
     for (int i = 0; i < NUM_PROPS; i++) {
-        const PropInstance& inst = PLAZA_PROPS[i];
-        float x3 = inst.xm * M2U;
-        float z3 = inst.zm * M2U;
-        if (fabsf(x3 - g_camX) > 15.5f || fabsf(z3 - g_camZ) > 13.5f) continue;
+        const CachedProp& cp = g_cachedProps[i];
+        if (abs(cp.x3f - camXf) > CULL_X || abs(cp.z3f - camZf) > CULL_Z) continue;
 
-        const PlazaModelDef& mdl = PLAZA_MODELS[inst.propId];
-        s32 sf = (s32)((s64)mdl.scaleF32 * floattof32(inst.scale) >> 12);
-
+        const PlazaModelDef& mdl = PLAZA_MODELS[cp.propId];
         for (int d = 0; d < mdl.drawCount; d++) {
             const PlazaDrawCmd& dc = PLAZA_DRAWS[mdl.firstDraw + d];
             if ((dc.translucent != 0) != wantTranslucent) continue;
 
-            float yOff = (wantTranslucent && dc.texId == 1) ? 0.06f : 0.0f;
+            s32 y3f = (wantTranslucent && dc.texId == 1) ? cp.yShadow3f : cp.y3f;
             glPushMatrix();
-            glTranslatef32(floattof32(x3), floattof32(inst.y + yOff), floattof32(z3));
-            glScalef32(sf, sf, sf);
+            glTranslatef32(cp.x3f, y3f, cp.z3f);
+            glScalef32(cp.sf, cp.sf, cp.sf);
 
             glBindTexture(0, g_propTexIds[dc.texId]);
             u32 polyId = wantTranslucent ? (32 + (d & 7)) : 0;
@@ -793,9 +891,9 @@ static void draw_billboards() {
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
     glColor3b(255, 255, 255);
 
-    v16 hw = floattov16(1.0f);
-    v16 topY = floattov16(1.72f);
-    v16 topZ = floattov16(-1.03f);
+    const v16 hw = floattov16(0.85f);
+    const v16 topY = floattov16(1.48f);
+    const v16 topZ = floattov16(-0.88f);
 
     for (int i = 0; i < n; i++) {
         glBindTexture(0, list[i].texId);
