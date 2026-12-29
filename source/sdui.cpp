@@ -114,13 +114,14 @@ static void sanitize_scroll_regs() {
     REG_BG3HOFS = 0; REG_BG3VOFS = 0;
 }
 
-static void init_ui_palettes(u16* palPtr) {
+static void init_ui_palettes(volatile u16* palPtr) {
     // Palette indices 1..7 are used by ui_tiles.png:
     //   1 = fill, 2 = sheen, 3 = lower/pressed, 4 = border rim,
     //   5 = track/frosted fill, 6 = bar fill, 7 = bar gleam
     // Palette indices 14..15 are used by studio_font.png:
     //   14 = drop shadow, 15 = text glyph color
     // On sub screen, banks 0, 9, 10 belong to the custom keyboard (never touch them here!).
+    // Parameter MUST be volatile so GCC -O2 never lowers writes into memcpy (strb is ignored by DS Palette RAM).
     const u16 fills[9][7] = {
         { 0, 0, 0, 0, 0, 0, 0 }, // 0 unused
         // 1 danger (#cf6679)
@@ -135,10 +136,10 @@ static void init_ui_palettes(u16* palPtr) {
         { RGB15(11,5,16), RGB15(19,10,26), RGB15(7,3,11), RGB15(26,15,31), RGB15(4,2,7), RGB15(24,13,30), RGB15(28,19,31) },
         // 6 secondary accent (#03dac6 teal)
         { RGB15(2,9,10),  RGB15(4,17,18),  RGB15(1,6,7),  RGB15(1,27,25),  RGB15(1,4,5), RGB15(1,25,23),  RGB15(11,30,29) },
-        // 7 elevated neutral (#1e1e26)
-        { RGB15(4,4,6),   RGB15(7,7,10),   RGB15(3,3,4),  RGB15(9,9,12),   RGB15(2,2,3), RGB15(16,16,20), RGB15(22,22,26) },
-        // 8 recessed dark glass (#14141a)
-        { RGB15(2,2,3),   RGB15(4,4,6),    RGB15(2,2,3),  RGB15(6,6,8),    RGB15(2,2,3), RGB15(10,10,13), RGB15(14,14,18) },
+        // 7 elevated neutral (#1e1e26, bumped slightly for DSi LCD visibility)
+        { RGB15(5,5,7),   RGB15(8,8,11),   RGB15(3,3,5),  RGB15(11,11,15), RGB15(2,2,3), RGB15(17,17,22), RGB15(23,23,28) },
+        // 8 recessed dark glass (#14141a, bumped slightly for DSi LCD visibility)
+        { RGB15(3,3,4),   RGB15(5,5,7),    RGB15(2,2,3),  RGB15(7,7,10),   RGB15(2,2,3), RGB15(11,11,15), RGB15(15,15,20) },
     };
 
     for (int p = 1; p <= 8; p++) {
@@ -183,7 +184,7 @@ static inline void set_bg_tile(int bgId, int x, int y, u16 tile, u8 pal) {
 
 static void clear_bg_rows(int bgId, int yStart, int yEnd) {
     if (bgId < 0) return;
-    u16* map = bgGetMapPtr(bgId);
+    volatile u16* map = bgGetMapPtr(bgId);
     for (int y = yStart; y <= yEnd; y++) {
         if (y < 0 || y >= 24) continue;
         for (int x = 0; x < 32; x++) {
@@ -296,7 +297,7 @@ static char* next_token(char*& cursor) {
 static void update_top_blend() {
     if (strcmp(g_activeScene, "NONE") != 0) {
         REG_BLDCNT = BLEND_ALPHA | BLEND_SRC_BG1 | BLEND_DST_BG2 | BLEND_DST_BACKDROP;
-        REG_BLDALPHA = 11 | (6 << 8);
+        REG_BLDALPHA = 11 | (5 << 8);
     } else {
         REG_BLDCNT = BLEND_NONE;
     }

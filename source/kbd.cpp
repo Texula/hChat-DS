@@ -162,35 +162,36 @@ static void kbd_redraw() {
 }
 
 static void init_kbd_palettes() {
+    volatile u16* pal = BG_PALETTE_SUB;
     // Bank 0: normal smoky glass keycap (#20202e body, #424258 border, #f4f4f6 text)
-    BG_PALETTE_SUB[0]  = RGB15(1, 1, 2);     // #09090c backdrop
-    BG_PALETTE_SUB[1]  = RGB15(8, 8, 11);    // border
-    BG_PALETTE_SUB[2]  = RGB15(7, 7, 10);    // inner top highlight
-    BG_PALETTE_SUB[3]  = RGB15(4, 4, 6);     // body fill
-    BG_PALETTE_SUB[4]  = RGB15(2, 2, 4);     // inner bottom bevel
-    BG_PALETTE_SUB[6]  = RGB15(20, 19, 24);  // modifier label
-    BG_PALETTE_SUB[14] = RGB15(1, 1, 2);     // drop shadow
-    BG_PALETTE_SUB[15] = RGB15(30, 30, 31);  // primary key label
+    pal[0]  = RGB15(1, 1, 2);     // #09090c backdrop
+    pal[1]  = RGB15(8, 8, 11);    // border
+    pal[2]  = RGB15(7, 7, 10);    // inner top highlight
+    pal[3]  = RGB15(4, 4, 6);     // body fill
+    pal[4]  = RGB15(2, 2, 4);     // inner bottom bevel
+    pal[6]  = RGB15(20, 19, 24);  // modifier label
+    pal[14] = RGB15(1, 1, 2);     // drop shadow
+    pal[15] = RGB15(30, 30, 31);  // primary key label
 
     // Bank 9: pressed / active toggle glow (#bb86fc signature violet)
-    BG_PALETTE_SUB[9 * 16 + 0]  = RGB15(1, 1, 2);
-    BG_PALETTE_SUB[9 * 16 + 1]  = RGB15(24, 17, 31);
-    BG_PALETTE_SUB[9 * 16 + 2]  = RGB15(16, 11, 24);
-    BG_PALETTE_SUB[9 * 16 + 3]  = RGB15(10, 7, 17);
-    BG_PALETTE_SUB[9 * 16 + 4]  = RGB15(6, 4, 11);
-    BG_PALETTE_SUB[9 * 16 + 6]  = RGB15(30, 28, 31);
-    BG_PALETTE_SUB[9 * 16 + 14] = RGB15(2, 1, 4);
-    BG_PALETTE_SUB[9 * 16 + 15] = RGB15(31, 31, 31);
+    pal[9 * 16 + 0]  = RGB15(1, 1, 2);
+    pal[9 * 16 + 1]  = RGB15(24, 17, 31);
+    pal[9 * 16 + 2]  = RGB15(16, 11, 24);
+    pal[9 * 16 + 3]  = RGB15(10, 7, 17);
+    pal[9 * 16 + 4]  = RGB15(6, 4, 11);
+    pal[9 * 16 + 6]  = RGB15(30, 28, 31);
+    pal[9 * 16 + 14] = RGB15(2, 1, 4);
+    pal[9 * 16 + 15] = RGB15(31, 31, 31);
 
     // Bank 10: Enter key (#03dac6 signature teal)
-    BG_PALETTE_SUB[10 * 16 + 0]  = RGB15(1, 1, 2);
-    BG_PALETTE_SUB[10 * 16 + 1]  = RGB15(2, 27, 25);
-    BG_PALETTE_SUB[10 * 16 + 2]  = RGB15(3, 18, 17);
-    BG_PALETTE_SUB[10 * 16 + 3]  = RGB15(2, 11, 11);
-    BG_PALETTE_SUB[10 * 16 + 4]  = RGB15(1, 7, 7);
-    BG_PALETTE_SUB[10 * 16 + 6]  = RGB15(28, 31, 31);
-    BG_PALETTE_SUB[10 * 16 + 14] = RGB15(1, 3, 3);
-    BG_PALETTE_SUB[10 * 16 + 15] = RGB15(31, 31, 31);
+    pal[10 * 16 + 0]  = RGB15(1, 1, 2);
+    pal[10 * 16 + 1]  = RGB15(2, 27, 25);
+    pal[10 * 16 + 2]  = RGB15(3, 18, 17);
+    pal[10 * 16 + 3]  = RGB15(2, 11, 11);
+    pal[10 * 16 + 4]  = RGB15(1, 7, 7);
+    pal[10 * 16 + 6]  = RGB15(28, 31, 31);
+    pal[10 * 16 + 14] = RGB15(1, 3, 3);
+    pal[10 * 16 + 15] = RGB15(31, 31, 31);
 }
 
 static int find_key_at(int page, int px, int py) {
@@ -215,9 +216,7 @@ void kbd_init() {
 
     dmaCopy(kbd_pagesTiles, bgGetGfxPtr(g_kbdBg), kbd_pagesTilesLen);
     u16* map = bgGetMapPtr(g_kbdBg);
-    for (int i = 0; i < 32 * 32; i++) {
-        map[i] = 0;
-    }
+    dmaFillHalfWords(0, map, 32 * 32 * 2);
 
     init_kbd_palettes();
 
