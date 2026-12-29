@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "avatar_data.hpp"
 #include "plaza_data.hpp"
 #include "net.hpp"
 #include "sdui.hpp"
@@ -12,7 +13,11 @@
 static const float M2U = 1.35f; // hreniuc.net meters -> DS 3D units
 static const int NUM_NPCS = 5;
 static const int MAX_REMOTES = 12;
-static const int MAX_CHARS = 1 + NUM_NPCS + MAX_REMOTES;
+static const int MAX_CHARS = 1 + NUM_NPCS + MAX_REMOTES; // 0=self, 1..5=NPCs, 6..17=remotes
+
+// Miniature 3D avatar scale (total height ~1.62 3D units on DS)
+static const float AV_SCALE = 0.74f;
+static const float AV_HEAD_CHIBI = 1.18f;
 
 // Platinum-inspired telephoto perspective camera (~56 deg pitch)
 static const float CAM_EYE_Y = 27.5f;
@@ -21,26 +26,46 @@ static const float CAM_TGT_Y = 0.45f;
 static const float CAM_FOVY_DEG = 16.2f;
 static const float CAM_ASPECT = 256.0f / 192.0f;
 
-enum FacingDir : u8 {
-    DIR_UP = 0,
-    DIR_DOWN = 1,
-    DIR_LEFT = 2,
-    DIR_RIGHT = 3,
-};
-
 struct PlazaNpcDef {
     const char* name;
     float x, z;
     u8 color;
     const char* dialogue;
+    s16 defaultYaw;
+    AvatarConfig avatar;
 };
 
 static const PlazaNpcDef PLAZA_NPCS[NUM_NPCS] = {
-    { "Barnaby",  9.5f, -5.8f, 3, "Barnaby: Tap Bag->Shop!" },
-    { "Lyra",    -9.5f,  5.8f, 5, "Lyra: Check Qst dailies!" },
-    { "Orin",     9.5f,  5.8f, 6, "Orin: Tap Fish to sell!" },
-    { "Pip",      3.8f,  3.4f, 4, "Pip: D-pad/B run/SELECT" },
-    { "Garrick", -9.4f,  2.8f, 3, "Garrick: Forge ready soon" },
+    {
+        "Barnaby",  9.5f, -5.8f, 3, "Barnaby: Tap Bag->Shop!", -3200,
+        { 0xf3d5b5, 0x4a3222, 0x2563eb, 0xfacc15,
+          AV_HAIR_MALE_POMPADOUR, AV_EYE_HAPPY, AV_MOUTH_GRIN, AV_BROW_SOFT, AV_CHEEK_BLUSH,
+          AV_HAT_TOPHAT, AV_GLASS_NONE, AV_BEARD_MUSTACHE, AV_EAR_NONE, 102, 108 }
+    },
+    {
+        "Lyra",    -9.5f,  5.8f, 5, "Lyra: Check Qst dailies!", 5200,
+        { 0xffe0bd, 0x7e22ce, 0xa855f7, 0xc084fc,
+          AV_HAIR_LONG_FLOW, AV_EYE_SPARKLE, AV_MOUTH_SMILE, AV_BROW_ARCHED, AV_CHEEK_BLUSH,
+          AV_HAT_CROWN, AV_GLASS_STAR_SHADES, AV_BEARD_NONE, AV_EAR_STAR_DROPS, 100, 94 }
+    },
+    {
+        "Orin",     9.5f,  5.8f, 6, "Orin: Tap Fish to sell!", -5200,
+        { 0xe6be98, 0x2b2420, 0x0f766e, 0x2dd4bf,
+          AV_HAIR_MALE_CURTAINS, AV_EYE_CLASSIC, AV_MOUTH_SMIRK, AV_BROW_THICK, AV_CHEEK_NONE,
+          AV_HAT_NONE, AV_GLASS_ROUND_GLASSES, AV_BEARD_GOATEE, AV_EAR_GOLD_HOOPS, 105, 102 }
+    },
+    {
+        "Pip",      3.8f,  3.4f, 4, "Pip: D-pad/B run/SELECT", -2200,
+        { 0xf7e1c8, 0xd97706, 0x0284c7, 0x38bdf8,
+          AV_HAIR_MALE_FLUFFY, AV_EYE_ANIME, AV_MOUTH_CAT, AV_BROW_SOFT, AV_CHEEK_FRECKLES,
+          AV_HAT_CAP, AV_GLASS_NONE, AV_BEARD_NONE, AV_EAR_NONE, 92, 94 }
+    },
+    {
+        "Garrick", -9.4f,  2.8f, 3, "Garrick: Forge ready soon", 8192,
+        { 0xe2b894, 0x2b2420, 0x451a03, 0xfb923c,
+          AV_HAIR_BUZZ_CUT, AV_EYE_DETERMINED, AV_MOUTH_SMIRK, AV_BROW_THICK, AV_CHEEK_NONE,
+          AV_HAT_NONE, AV_GLASS_NONE, AV_BEARD_FULL_BEARD, AV_EAR_NONE, 106, 114 }
+    },
 };
 
 struct PropInstance {
@@ -105,16 +130,12 @@ struct RemotePlayer {
     char user[24];
     float x, z;
     float tx, tz;
-    u8 dir;
-    u8 animStep;
-    u8 animTimer;
-    bool useFemale;
-    u32 rgb24;
-};
-
-struct BillboardDraw {
-    float x3d, z3d, baseY;
-    int texId;
+    s16 yaw;
+    s16 targetYaw;
+    u16 walkPhase;
+    bool moving;
+    AvatarConfig avatar;
+    bool hasCustomAvatar;
 };
 
 static bool g_inited = false;
@@ -123,21 +144,28 @@ static bool g_active = false;
 // Preloaded GL texture IDs (all uploaded once to VRAM_D / VRAM_E)
 static int g_propTexIds[16];
 static int g_terTexIds[TEX_TERRAIN_COUNT];
-static int g_playerMTexIds[12];
-static int g_playerFTexIds[12];
-static int g_npcTexIds[NUM_NPCS];
+static int g_charFaceTexIds[MAX_CHARS];
 
 static float g_selfX = 0.0f;
 static float g_selfZ = 5.2f;
-static u8 g_selfDir = DIR_DOWN;
-static u8 g_selfAnimStep = 0;
-static u8 g_selfAnimTimer = 0;
+static s16 g_selfYaw = 0;
+static s16 g_selfTargetYaw = 0;
+static u16 g_selfWalkPhase = 0;
 static bool g_selfMoving = false;
 static bool g_wasMoving = false;
 static int g_selfIdleFrames = 99;
 static bool g_selfSpawnedOnce = false;
 static int g_moveSendTimer = 0;
 static int g_waterTick = 0;
+static u16 g_idlePhase = 0;
+
+static AvatarConfig g_selfAvatar = {
+    0xf7f7fa, 0x2b2420, 0x15151d, 0xbb86fc,
+    AV_HAIR_MALE_FLUFFY, AV_EYE_CLASSIC, AV_MOUTH_SMILE, AV_BROW_SOFT, AV_CHEEK_NONE,
+    AV_HAT_NONE, AV_GLASS_NONE, AV_BEARD_NONE, AV_EAR_NONE, 100, 100
+};
+
+static s16 g_npcYaw[NUM_NPCS];
 
 static float g_camX = 0.0f;
 static float g_camZ = 5.2f * M2U;
@@ -164,7 +192,6 @@ struct CachedProp {
 };
 static CachedProp g_cachedProps[NUM_PROPS];
 
-// Precomputed NW wooden pier fixed-point constants
 static s32 g_pierXF32 = 0;
 static s32 g_pierZF32 = 0;
 static s32 g_pierFrontZF32 = 0;
@@ -173,6 +200,335 @@ static s32 g_pierFrontZF32 = 0;
 static float g_camFwdY = 0.0f, g_camFwdZ = -1.0f;
 static float g_camUpY = 1.0f, g_camUpZ = 0.0f;
 static float g_tanHalfFovY = 0.14232f;
+
+// -----------------------------------------------------------------------------
+// Color & Utility Helpers
+// -----------------------------------------------------------------------------
+
+static inline u16 rgb24_to_rgb15(u32 rgb) {
+    u32 r = (rgb >> 16) & 0xFFu;
+    u32 g = (rgb >> 8) & 0xFFu;
+    u32 b = rgb & 0xFFu;
+    return (u16)((r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10));
+}
+
+static inline u16 rgb_blend_rgb15(u32 cA, u32 cB, int pctB) {
+    int pA = 100 - pctB;
+    int r = (int)(((cA >> 16) & 0xFFu) * pA + ((cB >> 16) & 0xFFu) * pctB) / 100;
+    int g = (int)(((cA >> 8) & 0xFFu) * pA + ((cB >> 8) & 0xFFu) * pctB) / 100;
+    int b = (int)((cA & 0xFFu) * pA + (cB & 0xFFu) * pctB) / 100;
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
+    return (u16)((r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10));
+}
+
+static inline u16 rgb_scale_rgb15(u32 rgb, int pct) {
+    int r = (int)(((rgb >> 16) & 0xFFu) * pct) / 100;
+    int g = (int)(((rgb >> 8) & 0xFFu) * pct) / 100;
+    int b = (int)((rgb & 0xFFu) * pct) / 100;
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
+    return (u16)((r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10));
+}
+
+static inline u16 hair_band_rgb15(u32 hairRgb) {
+    int r = (int)((hairRgb >> 16) & 0xFFu) + 55;
+    int g = (int)((hairRgb >> 8) & 0xFFu) + 45;
+    int b = (int)(hairRgb & 0xFFu) + 65;
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
+    return (u16)((r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10));
+}
+
+static u32 hash_username(const char* s) {
+    u32 h = 2166136261u;
+    if (!s) return h;
+    for (const char* p = s; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c >= 'A' && c <= 'Z') c = (unsigned char)(c + 32);
+        h ^= c;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static AvatarConfig make_fallback_avatar(const char* user, u32 accentRgb) {
+    static const u32 SKINS[5] = { 0xf7e1c8, 0xffe0bd, 0xe6be98, 0xf3d5b5, 0xc68642 };
+    static const u32 HAIRS[6] = { 0x2b2420, 0x4a3222, 0xd97706, 0x7e22ce, 0x1e3a8a, 0xb91c1c };
+    static const u8 HSTYLES[8] = {
+        AV_HAIR_MALE_CURTAINS, AV_HAIR_MALE_FLUFFY, AV_HAIR_MALE_SPIKY, AV_HAIR_BOB_CUT,
+        AV_HAIR_LONG_FLOW, AV_HAIR_FEMALE_PONYTAIL, AV_HAIR_MALE_POMPADOUR, AV_HAIR_FEMALE_BUNS
+    };
+    u32 h = hash_username(user);
+    AvatarConfig c;
+    c.skinRgb = SKINS[h % 5];
+    c.hairRgb = HAIRS[(h >> 3) % 6];
+    c.eyeRgb = 0x15151d;
+    c.accentRgb = accentRgb ? (accentRgb & 0xFFFFFFu) : 0xbb86fcu;
+    c.hairStyle = HSTYLES[(h >> 6) & 7];
+    c.eyeStyle = (u8)(((h >> 9) % 4) == 0 ? AV_EYE_ANIME : ((h >> 9) % 4 == 1 ? AV_EYE_SPARKLE : AV_EYE_CLASSIC));
+    c.mouthStyle = (u8)((h >> 11) % 3);
+    c.browStyle = AV_BROW_SOFT;
+    c.cheekStyle = (u8)(((h >> 13) & 1) ? AV_CHEEK_BLUSH : AV_CHEEK_NONE);
+    c.hatStyle = AV_HAT_NONE;
+    c.glassesStyle = AV_GLASS_NONE;
+    c.beardStyle = AV_BEARD_NONE;
+    c.earringStyle = AV_EAR_NONE;
+    c.bodyHeight100 = 100;
+    c.bodyWidth100 = 100;
+    return c;
+}
+
+// -----------------------------------------------------------------------------
+// Dynamic 32x32 4bpp 3D Face Texture Painter (all 13 eyes, 8 mouths, 6 brows, 4 cheeks)
+// -----------------------------------------------------------------------------
+
+static inline void fpx(u8 pix[32][32], int x, int y, u8 col) {
+    if (x >= 4 && x <= 27 && y >= 4 && y <= 27) pix[y][x] = col;
+}
+
+static void frect(u8 pix[32][32], int x0, int y0, int x1, int y1, u8 col) {
+    for (int y = y0; y <= y1; y++) {
+        for (int x = x0; x <= x1; x++) {
+            fpx(pix, x, y, col);
+        }
+    }
+}
+
+static void rebuild_face_texture(int slot, const AvatarConfig& cfg) {
+    if (!g_inited || slot < 0 || slot >= MAX_CHARS) return;
+
+    u16 pal[16];
+    pal[0]  = rgb24_to_rgb15(cfg.skinRgb);
+    pal[1]  = pal[0];                                    // Skin (also sampled at UV 1.5,1.5 for body/hands/back of head)
+    pal[2]  = rgb_scale_rgb15(cfg.skinRgb, 62);          // Freckles / deep skin shadow
+    pal[3]  = rgb24_to_rgb15(cfg.eyeRgb);                // Iris / eye color
+    pal[4]  = rgb24_to_rgb15(0x15151du);                 // Ink
+    pal[5]  = rgb24_to_rgb15(0xffffffu);                 // White highlight / teeth / sclera
+    pal[6]  = rgb24_to_rgb15(0xff7a9cu);                 // Pink tongue / inner mouth
+    pal[7]  = rgb_scale_rgb15(cfg.hairRgb, 75);          // Brows
+    pal[8]  = rgb_blend_rgb15(cfg.skinRgb, 0xff6f91u, 45); // Blush
+    pal[9]  = rgb24_to_rgb15(0xff4d94u);                 // Heart eyes / face paint A
+    pal[10] = rgb24_to_rgb15(0x03dac6u);                 // Face paint B
+    pal[11] = rgb_blend_rgb15(cfg.eyeRgb, 0xffffffu, 35); // Brightened iris highlight
+    pal[12] = rgb24_to_rgb15(0x2a0f18u);                 // Open mouth dark cavity
+    pal[13] = rgb24_to_rgb15(0x2a2a38u);                 // Dark glasses frame / shades
+    pal[14] = rgb_blend_rgb15(cfg.skinRgb, 0xcfe8ffu, 28); // Glasses lens tint
+    pal[15] = pal[0];
+
+    u8 pix[32][32];
+    memset(pix, 1, sizeof(pix)); // Keep outer border strictly pal[1] skin
+
+    // 1. Cheeks
+    if (cfg.cheekStyle == AV_CHEEK_BLUSH) {
+        frect(pix, 6, 18, 9, 19, 8);
+        frect(pix, 22, 18, 25, 19, 8);
+    } else if (cfg.cheekStyle == AV_CHEEK_FRECKLES) {
+        fpx(pix, 7, 18, 2); fpx(pix, 9, 19, 2); fpx(pix, 8, 20, 2);
+        fpx(pix, 24, 18, 2); fpx(pix, 22, 19, 2); fpx(pix, 23, 20, 2);
+    } else if (cfg.cheekStyle == AV_CHEEK_FACE_PAINT) {
+        frect(pix, 6, 18, 9, 18, 9);
+        frect(pix, 6, 19, 9, 19, 10);
+        frect(pix, 22, 18, 25, 18, 9);
+        frect(pix, 22, 19, 25, 19, 10);
+    }
+
+    // 2. Eyebrows
+    if (cfg.browStyle == AV_BROW_SOFT) {
+        frect(pix, 8, 10, 12, 10, 7);
+        frect(pix, 19, 10, 23, 10, 7);
+    } else if (cfg.browStyle == AV_BROW_THICK) {
+        frect(pix, 8, 9, 12, 10, 7);
+        frect(pix, 19, 9, 23, 10, 7);
+    } else if (cfg.browStyle == AV_BROW_ARCHED) {
+        fpx(pix, 8, 11, 7); frect(pix, 9, 10, 11, 10, 7); fpx(pix, 12, 11, 7);
+        fpx(pix, 19, 11, 7); frect(pix, 20, 10, 22, 10, 7); fpx(pix, 23, 11, 7);
+    } else if (cfg.browStyle == AV_BROW_ANGRY) {
+        fpx(pix, 8, 9, 7); fpx(pix, 9, 9, 7); fpx(pix, 10, 10, 7); fpx(pix, 11, 10, 7); fpx(pix, 12, 11, 7);
+        fpx(pix, 19, 11, 7); fpx(pix, 20, 10, 7); fpx(pix, 21, 10, 7); fpx(pix, 22, 9, 7); fpx(pix, 23, 9, 7);
+    } else if (cfg.browStyle == AV_BROW_WORRIED) {
+        fpx(pix, 8, 11, 7); fpx(pix, 9, 11, 7); fpx(pix, 10, 10, 7); fpx(pix, 11, 10, 7); fpx(pix, 12, 9, 7);
+        fpx(pix, 19, 9, 7); fpx(pix, 20, 10, 7); fpx(pix, 21, 10, 7); fpx(pix, 22, 11, 7); fpx(pix, 23, 11, 7);
+    }
+
+    // 3. Eyes (centers at x=10 and x=21, y=14..15)
+    auto drawHappyArc = [&](int cx) {
+        fpx(pix, cx - 2, 15, 4); fpx(pix, cx - 1, 14, 4); fpx(pix, cx, 13, 4);
+        fpx(pix, cx + 1, 14, 4); fpx(pix, cx + 2, 15, 4);
+        fpx(pix, cx - 1, 13, 4); fpx(pix, cx + 1, 13, 4);
+    };
+    auto drawClassicEye = [&](int cx) {
+        frect(pix, cx - 1, 13, cx + 1, 16, 3);
+        fpx(pix, cx, 14, 4);
+        fpx(pix, cx - 1, 13, 5);
+    };
+
+    switch (cfg.eyeStyle) {
+        case AV_EYE_CLASSIC:
+            drawClassicEye(10);
+            drawClassicEye(21);
+            break;
+        case AV_EYE_SPARKLE:
+            for (int c = 0; c < 2; c++) {
+                int cx = c ? 21 : 10;
+                frect(pix, cx - 1, 12, cx + 1, 16, 3);
+                frect(pix, cx - 2, 13, cx + 2, 15, 3);
+                frect(pix, cx - 1, 14, cx + 1, 15, 4);
+                fpx(pix, cx - 1, 13, 5); fpx(pix, cx, 13, 5);
+                fpx(pix, cx + 1, 15, 5);
+            }
+            break;
+        case AV_EYE_HAPPY:
+            drawHappyArc(10);
+            drawHappyArc(21);
+            break;
+        case AV_EYE_SLEEPY:
+            for (int c = 0; c < 2; c++) {
+                int cx = c ? 21 : 10;
+                frect(pix, cx - 2, 14, cx + 2, 14, 4);
+                frect(pix, cx - 1, 15, cx + 1, 16, 3);
+            }
+            break;
+        case AV_EYE_WINK:
+            drawClassicEye(10);
+            drawHappyArc(21);
+            break;
+        case AV_EYE_COOL:
+            frect(pix, 7, 13, 13, 16, 13);
+            frect(pix, 18, 13, 24, 16, 13);
+            frect(pix, 14, 13, 17, 14, 4);
+            fpx(pix, 8, 14, 5); fpx(pix, 9, 13, 5);
+            fpx(pix, 19, 14, 5); fpx(pix, 20, 13, 5);
+            break;
+        case AV_EYE_ROUND:
+            for (int c = 0; c < 2; c++) {
+                int cx = c ? 21 : 10;
+                frect(pix, cx - 2, 12, cx + 2, 16, 5);
+                frect(pix, cx - 1, 13, cx + 1, 16, 3);
+                fpx(pix, cx, 14, 4);
+                fpx(pix, cx - 1, 13, 5);
+            }
+            break;
+        case AV_EYE_ANIME:
+            for (int c = 0; c < 2; c++) {
+                int cx = c ? 21 : 10;
+                frect(pix, cx - 2, 12, cx + 2, 12, 4);
+                frect(pix, cx - 2, 13, cx + 2, 16, 3);
+                frect(pix, cx - 1, 14, cx + 1, 15, 4);
+                frect(pix, cx - 1, 16, cx + 1, 16, 11);
+                fpx(pix, cx - 1, 13, 5); fpx(pix, cx + 1, 16, 5);
+            }
+            fpx(pix, 7, 11, 4);
+            fpx(pix, 24, 11, 4);
+            break;
+        case AV_EYE_LASHES:
+            drawClassicEye(10);
+            drawClassicEye(21);
+            fpx(pix, 7, 12, 4); fpx(pix, 8, 12, 4); fpx(pix, 7, 13, 4);
+            fpx(pix, 23, 12, 4); fpx(pix, 24, 12, 4); fpx(pix, 24, 13, 4);
+            break;
+        case AV_EYE_HEARTS: {
+            u8 hcol = (cfg.eyeRgb == 0x15151du) ? 9 : 3;
+            for (int c = 0; c < 2; c++) {
+                int cx = c ? 21 : 10;
+                fpx(pix, cx - 1, 13, hcol); fpx(pix, cx + 1, 13, hcol);
+                frect(pix, cx - 2, 14, cx + 2, 14, hcol);
+                frect(pix, cx - 1, 15, cx + 1, 15, hcol);
+                fpx(pix, cx, 16, hcol);
+                fpx(pix, cx - 1, 13, 5);
+            }
+            break;
+        }
+        case AV_EYE_DETERMINED:
+            for (int c = 0; c < 2; c++) {
+                int cx = c ? 21 : 10;
+                frect(pix, cx - 1, 14, cx + 1, 16, 3);
+                fpx(pix, cx, 15, 4);
+                fpx(pix, cx - 1, 14, 5);
+            }
+            frect(pix, 8, 12, 10, 12, 4); frect(pix, 10, 13, 12, 13, 4);
+            frect(pix, 19, 13, 21, 13, 4); frect(pix, 21, 12, 23, 12, 4);
+            break;
+        case AV_EYE_GLASSES:
+            for (int c = 0; c < 2; c++) {
+                int cx = c ? 21 : 10;
+                frect(pix, cx - 3, 12, cx + 3, 12, 13);
+                frect(pix, cx - 3, 17, cx + 3, 17, 13);
+                frect(pix, cx - 3, 13, cx - 3, 16, 13);
+                frect(pix, cx + 3, 13, cx + 3, 16, 13);
+                frect(pix, cx - 2, 13, cx + 2, 16, 14);
+                frect(pix, cx - 1, 14, cx + 1, 15, 3);
+            }
+            frect(pix, 14, 14, 17, 14, 13);
+            break;
+        case AV_EYE_KO:
+            for (int c = 0; c < 2; c++) {
+                int cx = c ? 21 : 10;
+                fpx(pix, cx - 2, 12, 4); fpx(pix, cx - 1, 13, 4); fpx(pix, cx, 14, 4);
+                fpx(pix, cx + 1, 15, 4); fpx(pix, cx + 2, 16, 4);
+                fpx(pix, cx + 2, 12, 4); fpx(pix, cx + 1, 13, 4);
+                fpx(pix, cx - 1, 15, 4); fpx(pix, cx - 2, 16, 4);
+            }
+            break;
+    }
+
+    // 4. Mouth (centered around x=15..16, y=20..22)
+    switch (cfg.mouthStyle) {
+        case AV_MOUTH_SMILE:
+            fpx(pix, 13, 20, 4); fpx(pix, 18, 20, 4);
+            frect(pix, 14, 21, 17, 21, 4);
+            break;
+        case AV_MOUTH_GRIN:
+            frect(pix, 12, 19, 19, 20, 5);
+            frect(pix, 13, 21, 18, 22, 12);
+            frect(pix, 14, 22, 17, 22, 6);
+            break;
+        case AV_MOUTH_SMIRK:
+            frect(pix, 14, 21, 17, 21, 4);
+            fpx(pix, 18, 20, 4); fpx(pix, 19, 19, 4);
+            break;
+        case AV_MOUTH_CAT:
+            fpx(pix, 12, 20, 4); fpx(pix, 13, 21, 4); fpx(pix, 14, 21, 4);
+            fpx(pix, 15, 20, 4); fpx(pix, 16, 20, 4);
+            fpx(pix, 17, 21, 4); fpx(pix, 18, 21, 4); fpx(pix, 19, 20, 4);
+            break;
+        case AV_MOUTH_TONGUE:
+            fpx(pix, 13, 20, 4); fpx(pix, 18, 20, 4);
+            frect(pix, 14, 21, 17, 21, 4);
+            frect(pix, 15, 22, 17, 23, 6);
+            break;
+        case AV_MOUTH_FANGS:
+            fpx(pix, 13, 20, 4); fpx(pix, 18, 20, 4);
+            frect(pix, 14, 21, 17, 21, 4);
+            fpx(pix, 14, 22, 5); fpx(pix, 17, 22, 5);
+            break;
+        case AV_MOUTH_FLAT:
+            frect(pix, 13, 21, 18, 21, 4);
+            break;
+        case AV_MOUTH_TINY_O:
+            frect(pix, 15, 20, 16, 22, 4);
+            frect(pix, 15, 21, 16, 21, 12);
+            break;
+    }
+
+    u8 raw[512];
+    for (int y = 0; y < 32; y++) {
+        for (int x = 0; x < 32; x += 2) {
+            raw[y * 16 + (x >> 1)] = (u8)((pix[y][x] & 0xF) | ((pix[y][x + 1] & 0xF) << 4));
+        }
+    }
+
+    glBindTexture(0, g_charFaceTexIds[slot]);
+    glTexImage2D(0, 0, GL_RGB16, TEXTURE_SIZE_32, TEXTURE_SIZE_32, 0, TEXGEN_OFF, raw);
+    glColorTableEXT(0, 0, 16, 0, 0, pal);
+}
+
+// -----------------------------------------------------------------------------
+// Terrain & Collision Helpers
+// -----------------------------------------------------------------------------
 
 static GL_TEXTURE_TYPE_ENUM nitro_fmt_to_gl(u8 fmt) {
     switch (fmt) {
@@ -207,40 +563,34 @@ static int wrap_bits_to_gl(u8 wb) {
     return p;
 }
 
-static int pose_index_for_step(u8 dir, u8 animStep) {
-    static const u8 CYCLE[4] = { 0, 1, 0, 2 };
-    return (int)dir * 3 + CYCLE[animStep & 3];
-}
-
 static bool is_on_pier(float x, float z) {
     return x >= -10.4f && x <= -6.7f && z >= -5.8f && z <= -4.2f;
 }
 
 static float ground_y_at(float x, float z) {
-    return is_on_pier(x, z) ? 0.20f : 0.03f;
+    return is_on_pier(x, z) ? 0.19f : 0.01f;
 }
 
 static bool can_stand_at(float x, float z) {
-    // Outer forest border
     if (x < -12.4f || x > 12.4f || z < -8.2f || z > 8.4f) return false;
-    // Central fountain
     if (hypotf(x, z) < 2.15f) return false;
-    // NW Lagoon (walkable wooden pier overrides water)
     if (!is_on_pier(x, z)) {
         float dlx = (x - (-10.4f)) / 2.85f;
         float dlz = (z - (-6.0f)) / 2.28f;
         if (dlx * dlx + dlz * dlz < 1.0f) return false;
     }
-    // East Crystal Cove
     float dcx = (x - 10.6f) / 2.15f;
     float dcz = (z - 1.5f) / 2.00f;
     if (dcx * dcx + dcz * dcz < 1.0f) return false;
-    // 4 Building footprints (keeping NPC fronts clear!)
     if (x > 7.7f && x < 11.4f && z > -8.5f && z < -6.3f) return false;   // Barnaby's Shop
     if (x > -13.2f && x < -9.8f && z > -0.1f && z < 2.3f) return false;  // Garrick's Workshop
     if (x > -13.0f && x < -10.2f && z > 3.9f && z < 5.9f) return false;  // Lyra's Cottage
     if (x > 9.9f && x < 13.1f && z > 3.6f && z < 6.0f) return false;     // Orin's Cottage
     return true;
+}
+
+static s16 yaw_from_vec(float dx, float dz) {
+    return (s16)(atan2f(dx, dz) * (16384.0f / 3.14159265f));
 }
 
 static void send_self_move(bool isFinal) {
@@ -255,7 +605,6 @@ static void update_camera_basis() {
     float fl = hypotf(fy, fz);
     g_camFwdY = fy / fl;
     g_camFwdZ = fz / fl;
-    // Camera up = right(1,0,0) x fwd(0, fy, fz) = (0, -fz, fy)
     g_camUpY = -g_camFwdZ;
     g_camUpZ = g_camFwdY;
     g_tanHalfFovY = tanf(CAM_FOVY_DEG * 0.5f * 3.14159265f / 180.0f);
@@ -348,31 +697,30 @@ static void upload_all_3d_textures() {
         glColorTableEXT(0, 0, t.palCount, 0, 0, PLAZA_TER_PAL_BLOB + t.palOffset);
     }
 
-    // 3. Linear 32x32 4bpp player & NPC billboard textures
-    glGenTextures(12, g_playerMTexIds);
-    for (int i = 0; i < 12; i++) {
-        glBindTexture(0, g_playerMTexIds[i]);
-        glTexImage2D(0, 0, GL_RGB16, TEXTURE_SIZE_32, TEXTURE_SIZE_32, 0,
-                     TEXGEN_OFF | GL_TEXTURE_COLOR0_TRANSPARENT, SPR_PLAYER_M_FRAMES[i]);
-        glColorTableEXT(0, 0, 16, 0, 0, SPR_PLAYER_M_PAL);
-    }
-    glGenTextures(12, g_playerFTexIds);
-    for (int i = 0; i < 12; i++) {
-        glBindTexture(0, g_playerFTexIds[i]);
-        glTexImage2D(0, 0, GL_RGB16, TEXTURE_SIZE_32, TEXTURE_SIZE_32, 0,
-                     TEXGEN_OFF | GL_TEXTURE_COLOR0_TRANSPARENT, SPR_PLAYER_F_FRAMES[i]);
-        glColorTableEXT(0, 0, 16, 0, 0, SPR_PLAYER_F_PAL);
-    }
-    glGenTextures(NUM_NPCS, g_npcTexIds);
-    for (int i = 0; i < NUM_NPCS; i++) {
-        glBindTexture(0, g_npcTexIds[i]);
-        glTexImage2D(0, 0, GL_RGB16, TEXTURE_SIZE_32, TEXTURE_SIZE_32, 0,
-                     TEXGEN_OFF | GL_TEXTURE_COLOR0_TRANSPARENT, SPR_NPC_FRAMES[i]);
-        glColorTableEXT(0, 0, 16, 0, 0, SPR_NPC_PALS[i]);
-    }
+    // 3. Allocate 18 dynamic 32x32 4bpp face textures (9,216 B in VRAM_D)
+    glGenTextures(MAX_CHARS, g_charFaceTexIds);
 }
 
-static int classify_ground_cell(int gx, int gz, float xm, float zm);
+static int classify_ground_cell(int gx, int gz, float xm, float zm) {
+    float dlx = (xm + 10.4f) / 2.95f;
+    float dlz = (zm + 6.0f) / 2.35f;
+    if (dlx * dlx + dlz * dlz < 1.0f) return TEX_WATER;
+    float dcx = (xm - 10.6f) / 2.25f;
+    float dcz = (zm - 1.5f) / 2.10f;
+    if (dcx * dcx + dcz * dcz < 1.0f) return TEX_WATER;
+
+    if (fabsf(xm) <= 3.1f && fabsf(zm) <= 2.8f) return TEX_FLAGSTONE;
+    if (fabsf(xm) <= 3.8f && fabsf(zm) <= 3.5f) return TEX_CURB;
+
+    if (fabsf(xm) <= 1.25f && fabsf(zm) <= 8.8f) return TEX_BRICK;
+    if (fabsf(zm - 2.2f) <= 1.05f && xm >= -10.0f && xm <= 8.5f) return TEX_BRICK;
+    if (xm >= 2.4f && xm <= 10.4f && fabsf(zm - (-0.60f * xm + 0.2f)) <= 1.2f) return TEX_BRICK;
+    if (xm <= -2.4f && xm >= -8.8f && fabsf(zm - (0.55f * xm - 0.3f)) <= 1.15f) return TEX_BRICK;
+    if (fabsf(zm - 5.8f) <= 1.05f && fabsf(xm) >= 1.2f && fabsf(xm) <= 10.2f) return TEX_BRICK;
+
+    if ((((gx * 7 + gz * 13) & 15) == 3) && fabsf(xm) < 11.5f && fabsf(zm) < 7.8f) return TEX_FLOWER;
+    return TEX_GRASS;
+}
 
 static void init_scene_caches() {
     for (int ix = 0; ix <= GRID_NX; ix++) {
@@ -425,7 +773,6 @@ void world_init() {
     glClearDepth(0x7FFF);
     glViewport(0, 0, 255, 191);
 
-    // 4 directional lights matching Platinum's .nsbmd material lighting masks
     glLight(0, RGB15(30, 30, 28), floattov10(-0.35f), floattov10(-0.82f), floattov10(-0.45f));
     glLight(1, RGB15(15, 16, 19), floattov10(0.30f),  floattov10(-0.60f), floattov10(0.74f));
     glLight(2, RGB15(29, 26, 18), floattov10(0.0f),   floattov10(-0.50f), floattov10(-0.86f));
@@ -438,17 +785,26 @@ void world_init() {
     memset(g_remotes, 0, sizeof(g_remotes));
     g_camX = g_selfX * M2U;
     g_camZ = g_selfZ * M2U;
-
-    // Keep BG0 hidden until world_enter() activates it
-    REG_DISPCNT &= ~DISPLAY_BG0_ACTIVE;
     g_inited = true;
+
+    // Upload initial face textures for self + all 5 Plaza NPCs + blank fallback remotes
+    rebuild_face_texture(0, g_selfAvatar);
+    for (int i = 0; i < NUM_NPCS; i++) {
+        g_npcYaw[i] = PLAZA_NPCS[i].defaultYaw;
+        rebuild_face_texture(1 + i, PLAZA_NPCS[i].avatar);
+    }
+    AvatarConfig blank = g_selfAvatar;
+    for (int i = 0; i < MAX_REMOTES; i++) {
+        rebuild_face_texture(1 + NUM_NPCS + i, blank);
+    }
+
+    REG_DISPCNT &= ~DISPLAY_BG0_ACTIVE;
 }
 
 void world_enter(int bg2Id) {
     (void)bg2Id;
     if (!g_inited) world_init();
     g_active = true;
-    // BG0 is the 3D layer; put at priority 2 (behind BG1 UI strips and BG3 console text)
     REG_BG0CNT = (REG_BG0CNT & ~3) | BG_PRIORITY_2;
     REG_DISPCNT |= DISPLAY_BG0_ACTIVE;
 }
@@ -467,11 +823,11 @@ void world_clear_players() {
     for (int i = 0; i < MAX_REMOTES; i++) {
         g_remotes[i].active = false;
         g_remotes[i].user[0] = '\0';
+        g_remotes[i].hasCustomAvatar = false;
     }
 }
 
 void world_set_self(int x100, int z100) {
-    // Only snap/mirror from server when DS D-pad has been idle (or on first spawn)
     if (g_selfSpawnedOnce && g_selfIdleFrames < 20) return;
     float nx = x100 / 100.0f;
     float nz = z100 / 100.0f;
@@ -510,21 +866,22 @@ void world_upsert_player(const char* user, int x100, int z100, u32 rgb24) {
         strncpy(rp.user, user, sizeof(rp.user) - 1);
         rp.x = rp.tx = x100 / 100.0f;
         rp.z = rp.tz = z100 / 100.0f;
-        rp.dir = DIR_DOWN;
-        rp.useFemale = ((idx & 1) != 0);
-        rp.rgb24 = rgb24;
+        rp.yaw = rp.targetYaw = 0;
+        rp.avatar = make_fallback_avatar(user, rgb24);
+        rp.hasCustomAvatar = false;
+        rebuild_face_texture(1 + NUM_NPCS + idx, rp.avatar);
     } else {
         RemotePlayer& rp = g_remotes[idx];
         rp.tx = x100 / 100.0f;
         rp.tz = z100 / 100.0f;
-        rp.rgb24 = rgb24;
+        if (rgb24) rp.avatar.accentRgb = rgb24 & 0xFFFFFFu;
     }
 }
 
 void world_move_player(const char* user, int x100, int z100) {
     int idx = find_remote(user);
     if (idx < 0) {
-        world_upsert_player(user, x100, z100, 0xBB86FC);
+        world_upsert_player(user, x100, z100, 0xbb86fc);
         return;
     }
     g_remotes[idx].tx = x100 / 100.0f;
@@ -536,6 +893,22 @@ void world_remove_player(const char* user) {
     if (idx >= 0) {
         g_remotes[idx].active = false;
         g_remotes[idx].user[0] = '\0';
+        g_remotes[idx].hasCustomAvatar = false;
+    }
+}
+
+void world_set_avatar(const char* targetUser, const AvatarConfig& cfg) {
+    if (!targetUser || !targetUser[0]) return;
+    if (strcmp(targetUser, "*self*") == 0) {
+        g_selfAvatar = cfg;
+        rebuild_face_texture(0, g_selfAvatar);
+        return;
+    }
+    int idx = find_remote(targetUser);
+    if (idx >= 0) {
+        g_remotes[idx].avatar = cfg;
+        g_remotes[idx].hasCustomAvatar = true;
+        rebuild_face_texture(1 + NUM_NPCS + idx, g_remotes[idx].avatar);
     }
 }
 
@@ -567,45 +940,54 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
     (void)bg2Id;
     if (!g_active) return;
 
-    // 1. Local player movement (meters/frame matching hreniuc.net browser speed)
     float speed = (keysHeldMask & KEY_B) ? 0.125f : 0.075f;
     float dx = 0.0f, dz = 0.0f;
-    if (keysHeldMask & KEY_LEFT)  { dx -= speed; g_selfDir = DIR_LEFT; }
-    if (keysHeldMask & KEY_RIGHT) { dx += speed; g_selfDir = DIR_RIGHT; }
-    if (keysHeldMask & KEY_UP)    { dz -= speed; g_selfDir = DIR_UP; }
-    if (keysHeldMask & KEY_DOWN)  { dz += speed; g_selfDir = DIR_DOWN; }
+    if (keysHeldMask & KEY_LEFT)  dx -= speed;
+    if (keysHeldMask & KEY_RIGHT) dx += speed;
+    if (keysHeldMask & KEY_UP)    dz -= speed;
+    if (keysHeldMask & KEY_DOWN)  dz += speed;
+
+    if (dx != 0.0f && dz != 0.0f) {
+        dx *= 0.7071f;
+        dz *= 0.7071f;
+    }
 
     g_selfMoving = (dx != 0.0f || dz != 0.0f);
     if (g_selfMoving) {
         g_selfIdleFrames = 0;
+        g_selfTargetYaw = yaw_from_vec(dx, dz);
         if (can_stand_at(g_selfX + dx, g_selfZ)) g_selfX += dx;
         if (can_stand_at(g_selfX, g_selfZ + dz)) g_selfZ += dz;
 
-        u8 stepRate = (keysHeldMask & KEY_B) ? 5 : 8;
-        if (++g_selfAnimTimer >= stepRate) {
-            g_selfAnimTimer = 0;
-            g_selfAnimStep = (u8)((g_selfAnimStep + 1) & 3);
-        }
-        if (++g_moveSendTimer >= 7) { // ~116ms (above server.js 80ms rate limit)
+        g_selfWalkPhase = (u16)(g_selfWalkPhase + ((keysHeldMask & KEY_B) ? 1450 : 1050));
+        if (++g_moveSendTimer >= 7) {
             g_moveSendTimer = 0;
             send_self_move(false);
         }
     } else {
         if (g_selfIdleFrames < 1000) g_selfIdleFrames++;
-        g_selfAnimStep = 0;
-        g_selfAnimTimer = 0;
+        g_selfWalkPhase = (u16)(g_selfWalkPhase - (s16)g_selfWalkPhase / 4);
         if (g_wasMoving) {
             send_self_move(true);
             g_moveSendTimer = 0;
         }
     }
+    g_selfYaw = (s16)(g_selfYaw + ((s16)(g_selfTargetYaw - g_selfYaw) >> 2));
     g_wasMoving = g_selfMoving;
 
     if (keysDownMask & KEY_A) {
         interact_nearest();
     }
 
-    // 2. Smooth remote player interpolation
+    // Smooth NPC gaze toward player when close
+    for (int i = 0; i < NUM_NPCS; i++) {
+        float ndx = g_selfX - PLAZA_NPCS[i].x;
+        float ndz = g_selfZ - PLAZA_NPCS[i].z;
+        s16 target = (hypotf(ndx, ndz) < 3.4f) ? yaw_from_vec(ndx, ndz) : PLAZA_NPCS[i].defaultYaw;
+        g_npcYaw[i] = (s16)(g_npcYaw[i] + ((s16)(target - g_npcYaw[i]) >> 3));
+    }
+
+    // Smooth remote player interpolation + yaw
     for (int i = 0; i < MAX_REMOTES; i++) {
         RemotePlayer& rp = g_remotes[i];
         if (!rp.active) continue;
@@ -613,26 +995,24 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
         float rdz = rp.tz - rp.z;
         float dist = hypotf(rdx, rdz);
         if (dist > 0.04f) {
+            rp.moving = true;
             float step = (dist > 3.5f) ? dist : (dist * 0.22f);
             if (step < 0.04f) step = 0.04f;
             if (step > dist) step = dist;
             rp.x += (rdx / dist) * step;
             rp.z += (rdz / dist) * step;
-            if (fabsf(rdx) > fabsf(rdz)) rp.dir = (rdx < 0) ? DIR_LEFT : DIR_RIGHT;
-            else rp.dir = (rdz < 0) ? DIR_UP : DIR_DOWN;
-            if (++rp.animTimer >= 8) {
-                rp.animTimer = 0;
-                rp.animStep = (u8)((rp.animStep + 1) & 3);
-            }
+            rp.targetYaw = yaw_from_vec(rdx, rdz);
+            rp.walkPhase = (u16)(rp.walkPhase + 1050);
         } else {
+            rp.moving = false;
             rp.x = rp.tx;
             rp.z = rp.tz;
-            rp.animStep = 0;
-            rp.animTimer = 0;
+            rp.walkPhase = (u16)(rp.walkPhase - (s16)rp.walkPhase / 4);
         }
+        rp.yaw = (s16)(rp.yaw + ((s16)(rp.targetYaw - rp.yaw) >> 2));
     }
 
-    // 3. Smooth camera follow (clamped inside forest border)
+    // Smooth camera follow (clamped inside forest border)
     float targetCamX = g_selfX * M2U;
     float targetCamZ = g_selfZ * M2U;
     if (targetCamX < -10.5f) targetCamX = -10.5f;
@@ -643,61 +1023,207 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
     g_camZ += (targetCamZ - g_camZ) * 0.22f;
 
     g_waterTick++;
+    g_idlePhase = (u16)(g_idlePhase + 280);
 
-    // 4. Project & render floating nametags on BG3 (rows 1..20)
+    // Project & render floating nametags on BG3 (rows 1..20)
     clear_top_playfield_text(topCon);
     for (int i = 0; i < NUM_NPCS; i++) {
         int sx = 0, sy = 0;
+        float bodyH = PLAZA_NPCS[i].avatar.bodyHeight100 / 100.0f;
         float x3 = PLAZA_NPCS[i].x * M2U;
         float z3 = PLAZA_NPCS[i].z * M2U;
-        float y3 = ground_y_at(PLAZA_NPCS[i].x, PLAZA_NPCS[i].z) + 1.55f;
-        if (project_to_screen(x3, y3, z3 - 0.90f, sx, sy)) {
+        float y3 = ground_y_at(PLAZA_NPCS[i].x, PLAZA_NPCS[i].z) + (1.15f * bodyH + 1.08f) * AV_SCALE;
+        if (project_to_screen(x3, y3, z3 - 0.35f, sx, sy)) {
             draw_nametag(topCon, sx, sy, PLAZA_NPCS[i].name, PLAZA_NPCS[i].color);
         }
     }
     for (int i = 0; i < MAX_REMOTES; i++) {
         if (!g_remotes[i].active) continue;
         int sx = 0, sy = 0;
+        float bodyH = g_remotes[i].avatar.bodyHeight100 / 100.0f;
         float x3 = g_remotes[i].x * M2U;
         float z3 = g_remotes[i].z * M2U;
-        float y3 = ground_y_at(g_remotes[i].x, g_remotes[i].z) + 1.55f;
-        if (project_to_screen(x3, y3, z3 - 0.90f, sx, sy)) {
+        float y3 = ground_y_at(g_remotes[i].x, g_remotes[i].z) + (1.15f * bodyH + 1.08f) * AV_SCALE;
+        if (project_to_screen(x3, y3, z3 - 0.35f, sx, sy)) {
             draw_nametag(topCon, sx, sy, g_remotes[i].user, 6);
         }
     }
 }
 
 // -----------------------------------------------------------------------------
-// Hardware 3D Rendering Helpers
+// Hardware 3D Rendering
 // -----------------------------------------------------------------------------
 
-static int classify_ground_cell(int gx, int gz, float xm, float zm) {
-    // 1. Water (NW Lagoon & East Crystal Cove)
-    float dlx = (xm + 10.4f) / 2.95f;
-    float dlz = (zm + 6.0f) / 2.35f;
-    if (dlx * dlx + dlz * dlz < 1.0f) return TEX_WATER;
-    float dcx = (xm - 10.6f) / 2.25f;
-    float dcz = (zm - 1.5f) / 2.10f;
-    if (dcx * dcx + dcz * dcz < 1.0f) return TEX_WATER;
+static inline void emit_avatar_dl(const AvatarPartDraw& pd) {
+    const u32* words = AVATAR_DL_BLOB + pd.dlOffset;
+    for (u16 w = 0; w < pd.dlWords; w++) {
+        GFX_FIFO = words[w];
+    }
+}
 
-    // 2. Central Flagstone
-    if (fabsf(xm) <= 3.1f && fabsf(zm) <= 2.8f) return TEX_FLAGSTONE;
+static inline u16 resolve_part_rgb15(const AvatarPartDraw& pd, const AvatarConfig& cfg) {
+    switch (pd.colorSrc) {
+        case AVCOL_SKIN:      return rgb24_to_rgb15(cfg.skinRgb);
+        case AVCOL_HAIR:      return rgb24_to_rgb15(cfg.hairRgb);
+        case AVCOL_HAIR_BAND: return hair_band_rgb15(cfg.hairRgb);
+        case AVCOL_ACCENT:    return rgb24_to_rgb15(cfg.accentRgb);
+        default:              return pd.rgb15;
+    }
+}
 
-    // 3. Stone Curb Ring
-    if (fabsf(xm) <= 3.8f && fabsf(zm) <= 3.5f) return TEX_CURB;
+static void emit_avatar_group(const AvatarGroupDef& grp, const AvatarConfig& cfg) {
+    for (u16 i = 0; i < grp.drawCount; i++) {
+        const AvatarPartDraw& pd = AVATAR_PART_DRAWS[grp.firstDraw + i];
+        u32 cull = pd.cullBack ? POLY_CULL_BACK : POLY_CULL_NONE;
+        glPolyFmt(POLY_ALPHA(31) | cull | POLY_FORMAT_LIGHT0 | POLY_FORMAT_LIGHT1 | POLY_ID(0));
+        glColor(resolve_part_rgb15(pd, cfg));
+        emit_avatar_dl(pd);
+    }
+}
 
-    // 4. Cobblestone Roads
-    if (fabsf(xm) <= 1.25f && fabsf(zm) <= 8.8f) return TEX_BRICK;
-    if (fabsf(zm - 2.2f) <= 1.05f && xm >= -10.0f && xm <= 8.5f) return TEX_BRICK;
-    if (xm >= 2.4f && xm <= 10.4f && fabsf(zm - (-0.60f * xm + 0.2f)) <= 1.2f) return TEX_BRICK;
-    if (xm <= -2.4f && xm >= -8.8f && fabsf(zm - (0.55f * xm - 0.3f)) <= 1.15f) return TEX_BRICK;
-    if (fabsf(zm - 5.8f) <= 1.05f && fabsf(xm) >= 1.2f && fabsf(xm) <= 10.2f) return TEX_BRICK;
+static bool is_full_dome_hat(u8 hat) {
+    return hat == AV_HAT_CAP || hat == AV_HAT_BEANIE || hat == AV_HAT_WIZARD_HAT || hat == AV_HAT_VIKING_HELM;
+}
 
-    // 5. Wildflower Grass (opaque grass-backed flower tile)
-    if ((((gx * 7 + gz * 13) & 15) == 3) && fabsf(xm) < 11.5f && fabsf(zm) < 7.8f) return TEX_FLOWER;
+static u8 effective_hair_under_hat(u8 hair, u8 hat) {
+    if (!is_full_dome_hat(hat)) return hair;
+    if (hair == AV_HAIR_AFRO || hair == AV_HAIR_MOHAWK || hair == AV_HAIR_LIBERTY_SPIKES) {
+        return AV_HAIR_BUZZ_CUT;
+    }
+    return hair;
+}
 
-    // 6. Meadow Grass
-    return TEX_GRASS;
+static void draw_one_avatar_opaque(int slot, float xm, float zm, s16 yaw, u16 walkPhase, bool moving, const AvatarConfig& cfg) {
+    const s32 x3f = floattof32(xm * M2U);
+    const s32 z3f = floattof32(zm * M2U);
+    const s32 camXf = floattof32(g_camX);
+    const s32 camZf = floattof32(g_camZ);
+    if (abs(x3f - camXf) > floattof32(15.0f) || abs(z3f - camZf) > floattof32(13.0f)) return;
+
+    const s32 baseYf = floattof32(ground_y_at(xm, zm));
+    const s32 avScaleF = floattof32(AV_SCALE);
+    const s32 hMulF = (inttof32(cfg.bodyHeight100) / 100);
+    const s32 wMulF = (inttof32(cfg.bodyWidth100) / 100);
+
+    // Fixed-point walk/idle animation matching world.js
+    s32 waddle = moving ? sinLerp(walkPhase) : 0; // -4096..+4096
+    s32 hop = (waddle < 0) ? -waddle : waddle;
+    s32 rigYf = moving ? (s32)(((s64)hop * floattof32(0.18f)) >> 12) : 0;
+    s16 bodyTilt = moving ? (s16)((waddle * 750) >> 12) : 0;
+    s32 stretchF = inttof32(1) + (moving ? (((hop - 1400) * 450) >> 12) : 0);
+    s32 squashF = inttof32(1) - (moving ? (((hop - 1400) * 220) >> 12) : 0);
+
+    s32 idleSin = sinLerp((u16)(g_idlePhase + slot * 4100));
+    s32 idleBobF = (s32)(((s64)idleSin * floattof32(0.035f)) >> 12);
+
+    s32 headBaseYF = (s32)(((s64)floattof32(1.15f) * hMulF) >> 12) + floattof32(0.56f);
+    s32 headBobF = moving ? (s32)(((s64)sinLerp((u16)(walkPhase * 2)) * floattof32(0.05f)) >> 12) : idleBobF;
+    s32 headYF = headBaseYF + headBobF;
+
+    s32 handBaseXF = floattof32(0.74f) + (s32)(((s64)(wMulF - inttof32(1)) * floattof32(0.42f)) >> 12);
+    s32 handBaseYF = (s32)(((s64)floattof32(0.66f) * hMulF) >> 12) + idleBobF;
+    s32 handZSwing = moving ? (s32)(((s64)waddle * floattof32(0.26f)) >> 12) : 0;
+    s32 lHandLift = (moving && waddle > 0) ? (s32)(((s64)waddle * floattof32(0.10f)) >> 12) : 0;
+    s32 rHandLift = (moving && waddle < 0) ? (s32)(((s64)(-waddle) * floattof32(0.10f)) >> 12) : 0;
+
+    s32 shadowScaleF = inttof32(1) + (s32)(((s64)(wMulF - inttof32(1)) * floattof32(0.60f)) >> 12);
+    if (moving) shadowScaleF -= (s32)(((s64)hop * floattof32(0.18f)) >> 12);
+
+    // 1. Floor accent ring (untextured, unlit)
+    glBindTexture(0, 0);
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
+    glColor(rgb24_to_rgb15(cfg.accentRgb));
+    glPushMatrix();
+    glTranslatef32(x3f, baseYf + floattof32(0.016f), z3f);
+    s32 ringSc = (s32)(((s64)avScaleF * shadowScaleF) >> 12);
+    glScalef32(ringSc, avScaleF, ringSc);
+    emit_avatar_dl(AV_BASE_PARTS[AV_BASE_RING]);
+    glPopMatrix(1);
+
+    // 2. Articulated character rig (body + hands + chibi head + hair + accessories)
+    glPushMatrix();
+    glTranslatef32(x3f, baseYf + (s32)(((s64)rigYf * avScaleF) >> 12), z3f);
+    glRotateYi(yaw);
+    if (bodyTilt) glRotateZi(bodyTilt);
+    glScalef32(avScaleF, avScaleF, avScaleF);
+
+    // Bind dynamic 32x32 4bpp face texture once for body, hands, and head
+    glBindTexture(0, g_charFaceTexIds[slot]);
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_BACK | POLY_FORMAT_LIGHT0 | POLY_FORMAT_LIGHT1 | POLY_ID(0));
+    glColor3b(255, 255, 255);
+
+    // 2a. Pawn teardrop body
+    glPushMatrix();
+    s32 bSx = (s32)(((s64)wMulF * squashF) >> 12);
+    s32 bSy = (s32)(((s64)hMulF * stretchF) >> 12);
+    glScalef32(bSx, bSy, bSx);
+    emit_avatar_dl(AV_BASE_PARTS[AV_BASE_BODY]);
+    glPopMatrix(1);
+
+    // 2b. Floating left hand
+    glPushMatrix();
+    glTranslatef32(-handBaseXF, handBaseYF + lHandLift, floattof32(0.06f) + handZSwing);
+    emit_avatar_dl(AV_BASE_PARTS[AV_BASE_HAND]);
+    glPopMatrix(1);
+
+    // 2c. Floating right hand
+    glPushMatrix();
+    glTranslatef32(handBaseXF, handBaseYF + rHandLift, floattof32(0.06f) - handZSwing);
+    emit_avatar_dl(AV_BASE_PARTS[AV_BASE_HAND]);
+    glPopMatrix(1);
+
+    // 2d. Floating chibi head group
+    glPushMatrix();
+    glTranslatef32(0, headYF, 0);
+    if (bodyTilt) glRotateZi((s16)(-bodyTilt / 2));
+    const s32 headSc = floattof32(AV_HEAD_CHIBI);
+    glScalef32(headSc, headSc, headSc);
+    emit_avatar_dl(AV_BASE_PARTS[AV_BASE_HEAD]);
+
+    // 3. Untextured 3D Hair, Hats, Glasses, Beards, Earrings (inside headGroup transform!)
+    glBindTexture(0, 0);
+    u8 hairId = effective_hair_under_hat(cfg.hairStyle, cfg.hatStyle);
+    if (hairId < AV_HAIR_COUNT) {
+        if (is_full_dome_hat(cfg.hatStyle) &&
+            (hairId == AV_HAIR_MALE_POMPADOUR || hairId == AV_HAIR_MALE_TOPKNOT || hairId == AV_HAIR_MESSY_BUN)) {
+            glPushMatrix();
+            glScalef32(inttof32(1), floattof32(0.72f), inttof32(1));
+            emit_avatar_group(AV_HAIR_GROUPS[hairId], cfg);
+            glPopMatrix(1);
+        } else {
+            emit_avatar_group(AV_HAIR_GROUPS[hairId], cfg);
+        }
+    }
+    if (cfg.hatStyle < AV_HAT_COUNT)       emit_avatar_group(AV_HAT_GROUPS[cfg.hatStyle], cfg);
+    if (cfg.glassesStyle < AV_GLASS_COUNT) emit_avatar_group(AV_GLASS_GROUPS[cfg.glassesStyle], cfg);
+    if (cfg.beardStyle < AV_BEARD_COUNT)   emit_avatar_group(AV_BEARD_GROUPS[cfg.beardStyle], cfg);
+    if (cfg.earringStyle < AV_EAR_COUNT)   emit_avatar_group(AV_EAR_GROUPS[cfg.earringStyle], cfg);
+
+    glPopMatrix(1); // headGroup
+    glPopMatrix(1); // rig
+}
+
+static void draw_one_avatar_shadow(float xm, float zm, u16 walkPhase, bool moving, const AvatarConfig& cfg) {
+    const s32 x3f = floattof32(xm * M2U);
+    const s32 z3f = floattof32(zm * M2U);
+    if (abs(x3f - floattof32(g_camX)) > floattof32(15.0f) || abs(z3f - floattof32(g_camZ)) > floattof32(13.0f)) return;
+
+    const s32 baseYf = floattof32(ground_y_at(xm, zm));
+    const s32 avScaleF = floattof32(AV_SCALE);
+    const s32 wMulF = (inttof32(cfg.bodyWidth100) / 100);
+    s32 shadowScaleF = inttof32(1) + (s32)(((s64)(wMulF - inttof32(1)) * floattof32(0.60f)) >> 12);
+    if (moving) {
+        s32 waddle = sinLerp(walkPhase);
+        s32 hop = (waddle < 0) ? -waddle : waddle;
+        shadowScaleF -= (s32)(((s64)hop * floattof32(0.18f)) >> 12);
+    }
+    s32 sc = (s32)(((s64)avScaleF * shadowScaleF) >> 12);
+
+    glPushMatrix();
+    glTranslatef32(x3f, baseYf + floattof32(0.012f), z3f);
+    glScalef32(sc, avScaleF, sc);
+    emit_avatar_dl(AV_BASE_PARTS[AV_BASE_SHADOW]);
+    glPopMatrix(1);
 }
 
 static void draw_terrain() {
@@ -731,7 +1257,6 @@ static void draw_terrain() {
     const v16 VY_GROUND = 0;
     const v16 VY_WATER = floattov16(-0.18f / 8.0f);
 
-    // Disjoint non-overlapping ground tile grid batched with zero per-tile floats
     if (izMin <= izMax && ixMin <= ixMax) {
         glPushMatrix();
         glScalef32(inttof32(8), inttof32(8), inttof32(8));
@@ -777,7 +1302,6 @@ static void draw_terrain() {
         glPopMatrix(1);
     }
 
-    // Raised 3D wooden pier over NW Lagoon (0.36 above recessed -0.18 water)
     const v16 PIER_HW = floattov16(2.55f);
     const v16 PIER_HD = floattov16(1.15f);
     const v16 PIER_TOP = floattov16(0.18f);
@@ -793,7 +1317,6 @@ static void draw_terrain() {
     glEnd();
     glPopMatrix(1);
 
-    // Subtle dark wooden side skirt along front edge of pier
     glColor3b(150, 120, 95);
     glPushMatrix();
     glTranslatef32(g_pierXF32, 0, g_pierFrontZF32);
@@ -843,69 +1366,34 @@ static void draw_prop_pass(bool wantTranslucent) {
     }
 }
 
-static void draw_billboards() {
-    BillboardDraw list[MAX_CHARS];
-    int n = 0;
+static void draw_avatars_opaque() {
+    GFX_DIFFUSE_AMBIENT = 0x7FFFu | (0x39CEu << 16); // white diffuse + soft neutral ambient
+    GFX_SPECULAR_EMISSION = 0;
 
-    // Local player
-    list[n++] = {
-        g_selfX * M2U,
-        g_selfZ * M2U,
-        ground_y_at(g_selfX, g_selfZ),
-        g_playerMTexIds[pose_index_for_step(g_selfDir, g_selfAnimStep)]
-    };
-
-    // 5 NPCs
+    draw_one_avatar_opaque(0, g_selfX, g_selfZ, g_selfYaw, g_selfWalkPhase, g_selfMoving, g_selfAvatar);
     for (int i = 0; i < NUM_NPCS; i++) {
-        list[n++] = {
-            PLAZA_NPCS[i].x * M2U,
-            PLAZA_NPCS[i].z * M2U,
-            ground_y_at(PLAZA_NPCS[i].x, PLAZA_NPCS[i].z),
-            g_npcTexIds[i]
-        };
+        draw_one_avatar_opaque(1 + i, PLAZA_NPCS[i].x, PLAZA_NPCS[i].z, g_npcYaw[i], 0, false, PLAZA_NPCS[i].avatar);
     }
-
-    // Remote players
     for (int i = 0; i < MAX_REMOTES; i++) {
         if (!g_remotes[i].active) continue;
-        int frame = pose_index_for_step(g_remotes[i].dir, g_remotes[i].animStep);
-        list[n++] = {
-            g_remotes[i].x * M2U,
-            g_remotes[i].z * M2U,
-            ground_y_at(g_remotes[i].x, g_remotes[i].z),
-            g_remotes[i].useFemale ? g_playerFTexIds[frame] : g_playerMTexIds[frame]
-        };
+        draw_one_avatar_opaque(1 + NUM_NPCS + i, g_remotes[i].x, g_remotes[i].z,
+                               g_remotes[i].yaw, g_remotes[i].walkPhase, g_remotes[i].moving, g_remotes[i].avatar);
     }
+}
 
-    // Sort back-to-front by Z ascending
-    for (int i = 0; i < n - 1; i++) {
-        for (int j = i + 1; j < n; j++) {
-            if (list[j].z3d < list[i].z3d) {
-                BillboardDraw tmp = list[i];
-                list[i] = list[j];
-                list[j] = tmp;
-            }
-        }
+static void draw_avatars_shadows() {
+    glBindTexture(0, 0);
+    glPolyFmt(POLY_ALPHA(10) | POLY_CULL_NONE | POLY_ID(48));
+    glColor(RGB15(0, 0, 0));
+
+    draw_one_avatar_shadow(g_selfX, g_selfZ, g_selfWalkPhase, g_selfMoving, g_selfAvatar);
+    for (int i = 0; i < NUM_NPCS; i++) {
+        draw_one_avatar_shadow(PLAZA_NPCS[i].x, PLAZA_NPCS[i].z, 0, false, PLAZA_NPCS[i].avatar);
     }
-
-    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
-    glColor3b(255, 255, 255);
-
-    const v16 hw = floattov16(0.85f);
-    const v16 topY = floattov16(1.48f);
-    const v16 topZ = floattov16(-0.88f);
-
-    for (int i = 0; i < n; i++) {
-        glBindTexture(0, list[i].texId);
-        glPushMatrix();
-        glTranslatef32(floattof32(list[i].x3d), floattof32(list[i].baseY), floattof32(list[i].z3d));
-        glBegin(GL_QUADS);
-            glTexCoord2t16(inttot16(0),  inttot16(0));  glVertex3v16(-hw, topY, topZ);
-            glTexCoord2t16(inttot16(0),  inttot16(32)); glVertex3v16(-hw, 0,    0);
-            glTexCoord2t16(inttot16(32), inttot16(32)); glVertex3v16( hw, 0,    0);
-            glTexCoord2t16(inttot16(32), inttot16(0));  glVertex3v16( hw, topY, topZ);
-        glEnd();
-        glPopMatrix(1);
+    for (int i = 0; i < MAX_REMOTES; i++) {
+        if (!g_remotes[i].active) continue;
+        draw_one_avatar_shadow(g_remotes[i].x, g_remotes[i].z,
+                               g_remotes[i].walkPhase, g_remotes[i].moving, g_remotes[i].avatar);
     }
 }
 
@@ -931,11 +1419,12 @@ void world_render_3d() {
     draw_terrain();
     draw_prop_pass(false);
 
-    // Pass 2: Z-buffered 3D character & NPC billboards
-    draw_billboards();
+    // Pass 2: Articulated miniature 3D hreniuc.net avatars
+    draw_avatars_opaque();
 
-    // Pass 3: Translucent 3D soft shadows (h_kage) & fountain spray (c1_fun2)
+    // Pass 3: Translucent prop shadows + fountain spray + avatar drop shadows
     draw_prop_pass(true);
+    draw_avatars_shadows();
 
     glFlush(0);
 }

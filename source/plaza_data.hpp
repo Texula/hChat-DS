@@ -84,11 +84,4 @@ extern const u8              PLAZA_TER_TEX_BLOB[5440];
 extern const u16             PLAZA_TER_PAL_BLOB[84];
 extern const PlazaTerrainDef PLAZA_TERRAINS[TEX_TERRAIN_COUNT];
 
-extern const u8  SPR_PLAYER_M_FRAMES[12][512];
-extern const u16 SPR_PLAYER_M_PAL[16];
-extern const u8  SPR_PLAYER_F_FRAMES[12][512];
-extern const u16 SPR_PLAYER_F_PAL[16];
-extern const u8  SPR_NPC_FRAMES[5][512];
-extern const u16 SPR_NPC_PALS[5][16];
-
 #endif

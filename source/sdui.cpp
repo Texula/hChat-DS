@@ -957,6 +957,63 @@ void sdui_handle_line(const char* rawLine) {
         return;
     }
 
+    if (strcmp(op, "WAVT") == 0) {
+        // WAVT|<target>|<skinHex>|<hairIdx>,<hairHex>|<eyeIdx>,<eyeHex>,<mouthIdx>,<browIdx>,<cheekIdx>|<hatIdx>,<glassIdx>,<beardIdx>,<earIdx>|<h100>,<w100>|<accentHex>
+        char* target = next_token(cur);
+        char* skinStr = next_token(cur);
+        char* hairStr = next_token(cur);
+        char* faceStr = next_token(cur);
+        char* accStr  = next_token(cur);
+        char* sizeStr = next_token(cur);
+        char* colStr  = cur;
+        if (!target || !target[0] || !skinStr || !hairStr || !faceStr || !accStr || !sizeStr) return;
+
+        AvatarConfig cfg;
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.skinRgb = (u32)strtoul(skinStr, NULL, 16) & 0xFFFFFFu;
+        cfg.hairRgb = 0x2b2420u;
+        cfg.eyeRgb = 0x15151du;
+        cfg.accentRgb = (colStr && colStr[0]) ? ((u32)strtoul(colStr, NULL, 16) & 0xFFFFFFu) : 0xbb86fcu;
+        cfg.bodyHeight100 = 100;
+        cfg.bodyWidth100 = 100;
+
+        char* comma = strchr(hairStr, ',');
+        int hIdx = atoi(hairStr);
+        if (hIdx >= 0 && hIdx < AV_HAIR_COUNT) cfg.hairStyle = (u8)hIdx;
+        if (comma && comma[1]) cfg.hairRgb = (u32)strtoul(comma + 1, NULL, 16) & 0xFFFFFFu;
+
+        int eyeI = 0, mouthI = 0, browI = 0, cheekI = 0;
+        unsigned long eyeHex = 0x15151dul;
+        if (sscanf(faceStr, "%d,%lx,%d,%d,%d", &eyeI, &eyeHex, &mouthI, &browI, &cheekI) >= 1) {
+            if (eyeI >= 0 && eyeI < AV_EYE_COUNT) cfg.eyeStyle = (u8)eyeI;
+            cfg.eyeRgb = (u32)(eyeHex & 0xFFFFFFul);
+            if (mouthI >= 0 && mouthI < AV_MOUTH_COUNT) cfg.mouthStyle = (u8)mouthI;
+            if (browI >= 0 && browI < AV_BROW_COUNT) cfg.browStyle = (u8)browI;
+            if (cheekI >= 0 && cheekI < AV_CHEEK_COUNT) cfg.cheekStyle = (u8)cheekI;
+        }
+
+        int hatI = 0, glassI = 0, beardI = 0, earI = 0;
+        if (sscanf(accStr, "%d,%d,%d,%d", &hatI, &glassI, &beardI, &earI) >= 1) {
+            if (hatI >= 0 && hatI < AV_HAT_COUNT) cfg.hatStyle = (u8)hatI;
+            if (glassI >= 0 && glassI < AV_GLASS_COUNT) cfg.glassesStyle = (u8)glassI;
+            if (beardI >= 0 && beardI < AV_BEARD_COUNT) cfg.beardStyle = (u8)beardI;
+            if (earI >= 0 && earI < AV_EAR_COUNT) cfg.earringStyle = (u8)earI;
+        }
+
+        int h100 = 100, w100 = 100;
+        if (sscanf(sizeStr, "%d,%d", &h100, &w100) >= 1) {
+            if (h100 < 75) h100 = 75;
+            if (h100 > 135) h100 = 135;
+            if (w100 < 70) w100 = 70;
+            if (w100 > 145) w100 = 145;
+            cfg.bodyHeight100 = (u8)h100;
+            cfg.bodyWidth100 = (u8)w100;
+        }
+
+        world_set_avatar(target, cfg);
+        return;
+    }
+
     if (strcmp(op, "SCENE") == 0) {
         apply_scene(cur ? cur : "NONE");
         return;

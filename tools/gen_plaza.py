@@ -379,45 +379,6 @@ def extract_terrain():
     return terrain
 
 
-def encode_sprite_linear_4bpp(im_p, frame_idx):
-    """Extract a 32x32 frame in LINEAR scanline 4bpp order (for DS 3D GL_RGB16 textures)."""
-    crop = im_p.crop((0, frame_idx * 32, 32, frame_idx * 32 + 32))
-    px = crop.load()
-    out = bytearray(512)
-    for y in range(32):
-        for x in range(0, 32, 2):
-            c0 = px[x, y] & 0xF
-            c1 = px[x + 1, y] & 0xF
-            out[y * 16 + x // 2] = c0 | (c1 << 4)
-    return bytes(out)
-
-
-def sprite_pal_rgb15(im_p):
-    raw = im_p.getpalette() or [0] * 48
-    out = [rgb_to_rgb15(raw[i * 3], raw[i * 3 + 1], raw[i * 3 + 2]) for i in range(16)]
-    out[0] = 0
-    return out
-
-
-def extract_sprites():
-    walk_indices = [0, 1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 15]  # U(3), D(3), L(3), R(3)
-    pm = Image.open(os.path.join(PLAT, "res/graphics/field_sprites/player/player_m.png"))
-    pf = Image.open(os.path.join(PLAT, "res/graphics/field_sprites/player/player_f.png"))
-    pm_frames = [encode_sprite_linear_4bpp(pm, i) for i in walk_indices]
-    pf_frames = [encode_sprite_linear_4bpp(pf, i) for i in walk_indices]
-    pm_pal = sprite_pal_rgb15(pm)
-    pf_pal = sprite_pal_rgb15(pf)
-
-    npc_files = ["cashier_m.png", "beauty.png", "collector.png", "camper.png", "artist.png"]
-    npc_frames = []
-    npc_pals = []
-    for fn in npc_files:
-        im = Image.open(os.path.join(PLAT, "res/graphics/field_sprites/npc", fn))
-        npc_frames.append(encode_sprite_linear_4bpp(im, 4))
-        npc_pals.append(sprite_pal_rgb15(im))
-    return pm_frames, pm_pal, pf_frames, pf_pal, npc_frames, npc_pals
-
-
 def fmt_bytes(b, indent="    ", per_line=16):
     return "\n".join(
         indent + ", ".join(f"0x{x:02x}" for x in b[i : i + per_line]) + ","
@@ -439,7 +400,7 @@ def fmt_u32(vals, indent="    ", per_line=8):
     )
 
 
-def write_outputs(textures, palettes, all_dls, all_draws, models, terrain, pm_f, pm_p, pf_f, pf_p, npc_f, npc_p):
+def write_outputs(textures, palettes, all_dls, all_draws, models, terrain):
     # Flatten prop textures & palettes
     tex_blob = bytearray()
     tex_meta = []
@@ -560,13 +521,6 @@ extern const u8              PLAZA_TER_TEX_BLOB[{len(ter_tex_blob)}];
 extern const u16             PLAZA_TER_PAL_BLOB[{len(ter_pal_blob)}];
 extern const PlazaTerrainDef PLAZA_TERRAINS[TEX_TERRAIN_COUNT];
 
-extern const u8  SPR_PLAYER_M_FRAMES[12][512];
-extern const u16 SPR_PLAYER_M_PAL[16];
-extern const u8  SPR_PLAYER_F_FRAMES[12][512];
-extern const u16 SPR_PLAYER_F_PAL[16];
-extern const u8  SPR_NPC_FRAMES[5][512];
-extern const u16 SPR_NPC_PALS[5][16];
-
 #endif
 """
 
@@ -599,20 +553,6 @@ extern const u16 SPR_NPC_PALS[5][16];
             f"    {{ {toff}u, {tsz}u, {poff}u, {pcnt}, {w}, {h}, {fmt}, {c0} }}, // {tag}"
             for (tag, toff, tsz, poff, pcnt, w, h, fmt, c0) in ter_meta
         ) + "\n};\n",
-        "const u8 SPR_PLAYER_M_FRAMES[12][512] = {\n" + "\n".join(
-            "    {\n" + fmt_bytes(fr, "        ", 16) + "\n    }," for fr in pm_f
-        ) + "\n};\n",
-        "const u16 SPR_PLAYER_M_PAL[16] = {\n    " + ", ".join(f"0x{c:04x}" for c in pm_p) + "\n};\n",
-        "const u8 SPR_PLAYER_F_FRAMES[12][512] = {\n" + "\n".join(
-            "    {\n" + fmt_bytes(fr, "        ", 16) + "\n    }," for fr in pf_f
-        ) + "\n};\n",
-        "const u16 SPR_PLAYER_F_PAL[16] = {\n    " + ", ".join(f"0x{c:04x}" for c in pf_p) + "\n};\n",
-        "const u8 SPR_NPC_FRAMES[5][512] = {\n" + "\n".join(
-            "    {\n" + fmt_bytes(fr, "        ", 16) + "\n    }," for fr in npc_f
-        ) + "\n};\n",
-        "const u16 SPR_NPC_PALS[5][16] = {\n" + "\n".join(
-            "    { " + ", ".join(f"0x{c:04x}" for c in pal) + " }," for pal in npc_p
-        ) + "\n};\n",
     ]
 
     with open(OUT_HPP, "w") as f:
@@ -620,12 +560,11 @@ extern const u16 SPR_NPC_PALS[5][16];
     with open(OUT_CPP, "w") as f:
         f.write("\n".join(cpp))
 
-    spr_bytes = (12 + 12 + 5) * 512
-    total_vram_tex = len(tex_blob) + len(ter_tex_blob) + spr_bytes
-    total_vram_pal = (len(pal_blob) + len(ter_pal_blob) + 7 * 16) * 2
+    total_vram_tex = len(tex_blob) + len(ter_tex_blob)
+    total_vram_pal = (len(pal_blob) + len(ter_pal_blob)) * 2
     print(f"Models: {len(models)}, Draws: {len(all_draws)}, Unique prop tex: {len(textures)} ({len(tex_blob)} B), Unique prop pals: {len(palettes)}")
-    print(f"Terrain tex: {len(ter_tex_blob)} B, Sprite linear tex: {spr_bytes} B, DL words: {len(dl_blob)} ({len(dl_blob)*4} B)")
-    print(f"Total 3D VRAM tex: {total_vram_tex} B / 131072 B, pal: {total_vram_pal} B / 65536 B")
+    print(f"Terrain tex: {len(ter_tex_blob)} B, DL words: {len(dl_blob)} ({len(dl_blob)*4} B)")
+    print(f"Total static 3D VRAM tex: {total_vram_tex} B / 131072 B, pal: {total_vram_pal} B / 65536 B")
     assert total_vram_tex < 65536, f"Unexpectedly large 3D tex total: {total_vram_tex}"
     assert total_vram_pal < 32768, f"Unexpectedly large 3D pal total: {total_vram_pal}"
 
@@ -633,5 +572,4 @@ extern const u16 SPR_NPC_PALS[5][16];
 if __name__ == "__main__":
     textures, palettes, all_dls, all_draws, models = extract_models()
     terrain = extract_terrain()
-    pm_f, pm_p, pf_f, pf_p, npc_f, npc_p = extract_sprites()
-    write_outputs(textures, palettes, all_dls, all_draws, models, terrain, pm_f, pm_p, pf_f, pf_p, npc_f, npc_p)
+    write_outputs(textures, palettes, all_dls, all_draws, models, terrain)
