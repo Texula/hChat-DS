@@ -4,6 +4,8 @@ build/
 *.elf
 *.o
 *.d
+build.sh
 
-# Ignore VS Code workspace settings
+# Ignore macOS and VS Code metadata
+.DS_Store
 .vscode/
