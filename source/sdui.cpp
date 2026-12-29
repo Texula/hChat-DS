@@ -77,7 +77,7 @@ static char g_viewLines[CHAT_ROWS][LINE_LEN];
 static u8 g_viewColors[CHAT_ROWS];
 
 static bool g_topIsView = false;
-static bool g_worldEnabled = false;
+static bool g_worldEnabled = true;
 static bool g_worldShowMap = true;
 static bool g_kbdVisible = true;
 static bool g_authenticated = false;
@@ -512,7 +512,11 @@ static void draw_input_row() {
         const char* show = g_inputBuf;
         if (g_inputLen > 30) show = g_inputBuf + (g_inputLen - 30);
         snprintf(line, sizeof(line), "> %.30s", show);
-        con_write_row(&g_topCon, 0, 23, 32, 7, line);
+        if (is_world_view_live() && g_inputLen == 0) {
+            con_write_row(&g_topCon, 0, 23, 32, 6, "> D-Pad:Walk A:Talk SEL:ChatLog");
+        } else {
+            con_write_row(&g_topCon, 0, 23, 32, 7, line);
+        }
 
         int subRow = KBD_INPUT_ROW;
         fill_strip(g_subBg1, subRow, 8, 40);
@@ -698,7 +702,8 @@ void sdui_select_top_console() {
 
 void sdui_show_boot_screen() {
     world_exit();
-    g_worldEnabled = false;
+    g_worldEnabled = true;
+    g_worldShowMap = true;
     g_authenticated = false;
     g_btnCount = 0;
     g_barCount = 0;
@@ -718,15 +723,18 @@ void sdui_show_boot_screen() {
 void sdui_prepare_session_screen() {
     clear_bg_rows(g_topBg1, 0, 23);
     for (int r = 0; r < 24; r++) con_clear_row(&g_topCon, r);
-    refresh_top_scene_card();
-    draw_header();
-    if (g_topIsView) draw_view_rows();
-    else draw_chat_rows();
-    draw_toast_row();
-    draw_input_row();
+    sync_top_world_mode();
+    if (!is_world_view_live()) {
+        refresh_top_scene_card();
+        draw_header();
+        if (g_topIsView) draw_view_rows();
+        else draw_chat_rows();
+        draw_toast_row();
+        draw_input_row();
+        g_fadeFrames = 8;
+    }
     draw_tab_bar();
     redraw_sub_body();
-    g_fadeFrames = 8;
 }
 
 void sdui_reset_auth() {
