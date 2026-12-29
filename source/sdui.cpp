@@ -349,10 +349,12 @@ static void sync_top_world_mode() {
     if (want && !world_is_active()) {
         clear_bg_rows(g_topBg1, 1, 20);
         for (int r = 1; r <= 20; r++) con_clear_row(&g_topCon, r);
+        bgHide(g_topBg2);
+        bgUpdate();
         world_enter(g_topBg2);
         g_fadeFrames = 0;
         REG_BLDY = 0;
-        REG_BLDCNT = BLEND_ALPHA | BLEND_SRC_BG1 | BLEND_DST_BG2 | BLEND_DST_BACKDROP;
+        REG_BLDCNT = BLEND_ALPHA | BLEND_SRC_BG1 | BLEND_DST_BG0 | BLEND_DST_BACKDROP;
         REG_BLDALPHA = 11 | (5 << 8);
         draw_header();
         draw_chat_ticker();
@@ -360,7 +362,7 @@ static void sync_top_world_mode() {
         draw_input_row();
     } else if (!want && world_is_active()) {
         world_exit();
-        g_topBg2 = bgInit(2, BgType_Text4bpp, BgSize_T_256x256, 24, 4);
+        g_topBg2 = bgInit(2, BgType_Text4bpp, BgSize_T_256x256, 28, 4);
         bgSetPriority(g_topBg2, 2);
         bgSetScroll(g_topBg2, 0, 0);
         bgHide(g_topBg2);
@@ -626,7 +628,7 @@ static void redraw_sub_body() {
 void sdui_init() {
     sanitize_scroll_regs();
 
-    videoSetMode(MODE_0_2D);
+    videoSetMode(MODE_0_3D);
     videoSetModeSub(MODE_0_2D);
     vramSetBankA(VRAM_A_MAIN_BG);
     vramSetBankC(VRAM_C_SUB_BG);
@@ -646,8 +648,8 @@ void sdui_init() {
     studioFont.numChars = 128;
     studioFont.convertSingleColor = false;
 
-    // Top Screen: BG0 text (map 30, tile 0), BG1 9-slice UI (map 29, tile 1), BG2 scene (map 28, tile 4)
-    consoleInit(&g_topCon, 0, BgType_Text4bpp, BgSize_T_256x256, 30, 0, true, false);
+    // Top Screen: BG0 3D hardware world, BG1 9-slice UI (map 29, tile 1), BG2 2D scene (map 28, tile 4), BG3 text (map 30, tile 0)
+    consoleInit(&g_topCon, 3, BgType_Text4bpp, BgSize_T_256x256, 30, 0, true, false);
     consoleSetFont(&g_topCon, &studioFont);
     bgSetPriority(g_topCon.bgId, 0);
 
@@ -656,9 +658,10 @@ void sdui_init() {
     dmaCopy(ui_tilesTiles, bgGetGfxPtr(g_topBg1), ui_tilesTilesLen);
     clear_bg_rows(g_topBg1, 0, 23);
 
-    g_topBg2 = bgInit(2, BgType_Text4bpp, BgSize_T_256x256, 24, 4);
+    g_topBg2 = bgInit(2, BgType_Text4bpp, BgSize_T_256x256, 28, 4);
     bgSetPriority(g_topBg2, 2);
     bgHide(g_topBg2);
+    bgHide(0);
 
     init_ui_palettes(BG_PALETTE);
     BG_PALETTE[0] = RGB15(1, 1, 2); // #09090c
@@ -1191,7 +1194,7 @@ void sdui_tick() {
                 update_top_blend();
                 REG_BLDY = 0;
             } else {
-                REG_BLDCNT = BLEND_FADE_BLACK | BLEND_SRC_BG0 | BLEND_SRC_BG1 | BLEND_SRC_BG2 | BLEND_SRC_SPRITE | BLEND_SRC_BACKDROP;
+                REG_BLDCNT = BLEND_FADE_BLACK | BLEND_SRC_BG0 | BLEND_SRC_BG1 | BLEND_SRC_BG2 | BLEND_SRC_BG3 | BLEND_SRC_SPRITE | BLEND_SRC_BACKDROP;
                 REG_BLDY = g_fadeFrames * 2;
             }
         }

@@ -147,6 +147,9 @@ int main(void) {
 
     bool wasConnected = true;
     while (1) {
+        if (world_is_active()) {
+            world_render_3d();
+        }
         swiWaitForVBlank();
         sprites_flush_oam();
 

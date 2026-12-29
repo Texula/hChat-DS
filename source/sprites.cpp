@@ -122,10 +122,10 @@ static bool decode_sprite_data(const char* spriteId, const void*& tilesOut, cons
 
 void sprites_init() {
     vramSetBankB(VRAM_B_MAIN_SPRITE);
-    vramSetBankD(VRAM_D_SUB_SPRITE);
+    vramSetBankI(VRAM_I_SUB_SPRITE);
 
     dmaFillWords(0, SPRITE_GFX, 128 * 1024);
-    dmaFillWords(0, SPRITE_GFX_SUB, 128 * 1024);
+    dmaFillWords(0, SPRITE_GFX_SUB, 16 * 1024);
     dmaFillHalfWords(0, SPRITE_PALETTE, 512);
     dmaFillHalfWords(0, SPRITE_PALETTE_SUB, 512);
 

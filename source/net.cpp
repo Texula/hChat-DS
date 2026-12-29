@@ -4,6 +4,7 @@
 #include <dswifi9.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include <sys/ioctl.h>
 #include <errno.h>
@@ -69,6 +70,10 @@ bool net_connect() {
 
     int nonBlock = 1;
     ioctl(sock, FIONBIO, &nonBlock);
+#ifdef TCP_NODELAY
+    int nodelay = 1;
+    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+#endif
 
     g_sock = sock;
     g_connected = true;
