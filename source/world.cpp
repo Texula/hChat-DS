@@ -593,6 +593,14 @@ static s16 yaw_from_vec(float dx, float dz) {
     return (s16)(atan2f(dx, dz) * (16384.0f / 3.14159265f));
 }
 
+static inline s16 step_angle_15(s16 cur, s16 target, int shift) {
+    int d = (target - cur) & 0x7FFF;
+    if (d >= 16384) d -= 32768;
+    int step = d >> shift;
+    if (step == 0 && d != 0) step = (d > 0) ? 1 : -1;
+    return (s16)((cur + step) & 0x7FFF);
+}
+
 static void send_self_move(bool isFinal) {
     int x100 = (int)lroundf(g_selfX * 100.0f);
     int z100 = (int)lroundf(g_selfZ * 100.0f);
@@ -972,7 +980,7 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
             g_moveSendTimer = 0;
         }
     }
-    g_selfYaw = (s16)(g_selfYaw + ((s16)(g_selfTargetYaw - g_selfYaw) >> 2));
+    g_selfYaw = step_angle_15(g_selfYaw, g_selfTargetYaw, 2);
     g_wasMoving = g_selfMoving;
 
     if (keysDownMask & KEY_A) {
@@ -984,7 +992,7 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
         float ndx = g_selfX - PLAZA_NPCS[i].x;
         float ndz = g_selfZ - PLAZA_NPCS[i].z;
         s16 target = (hypotf(ndx, ndz) < 3.4f) ? yaw_from_vec(ndx, ndz) : PLAZA_NPCS[i].defaultYaw;
-        g_npcYaw[i] = (s16)(g_npcYaw[i] + ((s16)(target - g_npcYaw[i]) >> 3));
+        g_npcYaw[i] = step_angle_15(g_npcYaw[i], target, 3);
     }
 
     // Smooth remote player interpolation + yaw
@@ -1009,7 +1017,7 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
             rp.z = rp.tz;
             rp.walkPhase = (u16)(rp.walkPhase - (s16)rp.walkPhase / 4);
         }
-        rp.yaw = (s16)(rp.yaw + ((s16)(rp.targetYaw - rp.yaw) >> 2));
+        rp.yaw = step_angle_15(rp.yaw, rp.targetYaw, 2);
     }
 
     // Smooth camera follow (clamped inside forest border)
