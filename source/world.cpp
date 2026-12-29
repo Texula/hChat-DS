@@ -1071,12 +1071,23 @@ static inline u16 resolve_part_rgb15(const AvatarPartDraw& pd, const AvatarConfi
     }
 }
 
+static inline void set_avatar_lit_color(u16 rgb15) {
+    u32 r = rgb15 & 31u;
+    u32 g = (rgb15 >> 5) & 31u;
+    u32 b = (rgb15 >> 10) & 31u;
+    u32 diff = ((r * 22u) >> 5) | (((g * 22u) >> 5) << 5) | (((b * 22u) >> 5) << 10);
+    u32 amb  = ((r * 15u) >> 5) | (((g * 15u) >> 5) << 5) | (((b * 15u) >> 5) << 10);
+    u32 emi  = ((r * 4u)  >> 5) | (((g * 4u)  >> 5) << 5) | (((b * 4u)  >> 5) << 10);
+    GFX_DIFFUSE_AMBIENT = diff | 0x8000u | (amb << 16);
+    GFX_SPECULAR_EMISSION = (emi << 16);
+}
+
 static void emit_avatar_group(const AvatarGroupDef& grp, const AvatarConfig& cfg) {
     for (u16 i = 0; i < grp.drawCount; i++) {
         const AvatarPartDraw& pd = AVATAR_PART_DRAWS[grp.firstDraw + i];
         u32 cull = pd.cullBack ? POLY_CULL_BACK : POLY_CULL_NONE;
         glPolyFmt(POLY_ALPHA(31) | cull | POLY_FORMAT_LIGHT0 | POLY_FORMAT_LIGHT1 | POLY_ID(0));
-        glColor(resolve_part_rgb15(pd, cfg));
+        set_avatar_lit_color(resolve_part_rgb15(pd, cfg));
         emit_avatar_dl(pd);
     }
 }
@@ -1129,10 +1140,11 @@ static void draw_one_avatar_opaque(int slot, float xm, float zm, s16 yaw, u16 wa
     s32 shadowScaleF = inttof32(1) + (s32)(((s64)(wMulF - inttof32(1)) * floattof32(0.60f)) >> 12);
     if (moving) shadowScaleF -= (s32)(((s64)hop * floattof32(0.18f)) >> 12);
 
-    // 1. Floor accent ring (untextured, unlit)
+    // 1. Floor accent ring (untextured, unlit via emission since NORMAL overwrites glColor)
     glBindTexture(0, 0);
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
-    glColor(rgb24_to_rgb15(cfg.accentRgb));
+    GFX_DIFFUSE_AMBIENT = 0;
+    GFX_SPECULAR_EMISSION = ((u32)rgb24_to_rgb15(cfg.accentRgb) << 16);
     glPushMatrix();
     glTranslatef32(x3f, baseYf + floattof32(0.016f), z3f);
     s32 ringSc = (s32)(((s64)avScaleF * shadowScaleF) >> 12);
@@ -1150,7 +1162,7 @@ static void draw_one_avatar_opaque(int slot, float xm, float zm, s16 yaw, u16 wa
     // Bind dynamic 32x32 4bpp face texture once for body, hands, and head
     glBindTexture(0, g_charFaceTexIds[slot]);
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_BACK | POLY_FORMAT_LIGHT0 | POLY_FORMAT_LIGHT1 | POLY_ID(0));
-    glColor3b(255, 255, 255);
+    set_avatar_lit_color(RGB15(31, 31, 31));
 
     // 2a. Pawn teardrop body
     glPushMatrix();
@@ -1367,9 +1379,6 @@ static void draw_prop_pass(bool wantTranslucent) {
 }
 
 static void draw_avatars_opaque() {
-    GFX_DIFFUSE_AMBIENT = 0x7FFFu | (0x39CEu << 16); // white diffuse + soft neutral ambient
-    GFX_SPECULAR_EMISSION = 0;
-
     draw_one_avatar_opaque(0, g_selfX, g_selfZ, g_selfYaw, g_selfWalkPhase, g_selfMoving, g_selfAvatar);
     for (int i = 0; i < NUM_NPCS; i++) {
         draw_one_avatar_opaque(1 + i, PLAZA_NPCS[i].x, PLAZA_NPCS[i].z, g_npcYaw[i], 0, false, PLAZA_NPCS[i].avatar);
@@ -1384,7 +1393,8 @@ static void draw_avatars_opaque() {
 static void draw_avatars_shadows() {
     glBindTexture(0, 0);
     glPolyFmt(POLY_ALPHA(10) | POLY_CULL_NONE | POLY_ID(48));
-    glColor(RGB15(0, 0, 0));
+    GFX_DIFFUSE_AMBIENT = 0;
+    GFX_SPECULAR_EMISSION = 0;
 
     draw_one_avatar_shadow(g_selfX, g_selfZ, g_selfWalkPhase, g_selfMoving, g_selfAvatar);
     for (int i = 0; i < NUM_NPCS; i++) {
