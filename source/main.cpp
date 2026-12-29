@@ -2,9 +2,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "kbd.hpp"
 #include "net.hpp"
 #include "sdui.hpp"
 #include "sfx.hpp"
+#include "sprites.hpp"
+#include "storage.hpp"
 
 static char g_user[32] = {0};
 static char g_pass[32] = {0};
@@ -18,8 +21,10 @@ static void get_user_input(const char* prompt, char* buffer, int maxLen, bool ma
     sdui_draw_login_prompt(prompt, buffer, mask);
     while (1) {
         swiWaitForVBlank();
+        sprites_flush_oam();
         sfx_tick();
-        int c = keyboardUpdate();
+        scanKeys();
+        int c = kbd_update(keysDown(), keysHeld());
 
         if (c == '\n') {
             buffer[index] = '\0';
@@ -48,15 +53,19 @@ static bool perform_auth_handshake(bool useToken) {
         return false;
     }
 
+    // Announce Sprint 3 capabilities before login/token
+    net_send_line("VER|3");
+
     if (useToken && sdui_get_saved_token()[0]) {
         net_send_line("TOKEN|%s", sdui_get_saved_token());
     } else {
         net_send_line("LOGIN|%s|%s", g_user, g_pass);
     }
 
-    int timeoutFrames = 60 * 15; // 15s timeout
+    int timeoutFrames = 60 * 15;
     while (timeoutFrames-- > 0 && net_is_connected()) {
         swiWaitForVBlank();
+        sprites_flush_oam();
         sfx_tick();
         net_poll(sdui_handle_line);
 
@@ -70,10 +79,25 @@ static bool perform_auth_handshake(bool useToken) {
     return false;
 }
 
-static void login_flow() {
+static void login_flow(bool allowAutoLogin) {
+    if (allowAutoLogin) {
+        char savedTok[96];
+        if (storage_load_token(savedTok, sizeof(savedTok))) {
+            sdui_select_top_console();
+            printf("Auto-login via saved token...\n");
+            sdui_set_saved_token(savedTok);
+            if (perform_auth_handshake(true)) {
+                return;
+            }
+            printf("\x1b[33mSaved session expired.\x1b[39m\n");
+            storage_clear_token();
+            sdui_set_saved_token("");
+        }
+    }
+
     while (1) {
         sdui_show_boot_screen();
-        printf("=== hChat-DS ===\n");
+        printf("=== hChat-DS v0.3 ===\n");
         printf("WiFi connected!\n");
 
         get_user_input("Enter Username:", g_user, sizeof(g_user), false);
@@ -89,6 +113,7 @@ static void login_flow() {
         printf("Press A to retry.\n");
         while (1) {
             swiWaitForVBlank();
+            sprites_flush_oam();
             sfx_tick();
             scanKeys();
             if (keysDown() & KEY_A) break;
@@ -98,29 +123,48 @@ static void login_flow() {
 
 int main(void) {
     sdui_init();
+    sprites_init();
     sfx_init();
+    storage_init();
 
     sdui_select_top_console();
-    printf("=== hChat-DS ===\n");
+    printf("=== hChat-DS v0.3 ===\n");
     printf("Connecting to WiFi...\n");
 
     if (!net_init_wifi()) {
         printf("\x1b[31mWiFi failed!\x1b[39m\nCheck DS WiFi settings.\n");
         while (1) {
             swiWaitForVBlank();
+            sprites_flush_oam();
         }
     }
 
-    login_flow();
+    scanKeys();
+    bool skipAuto = (keysHeld() & KEY_SELECT) != 0;
+    login_flow(!skipAuto);
 
     bool wasConnected = true;
     while (1) {
         swiWaitForVBlank();
+        sprites_flush_oam();
+
         scanKeys();
         u32 down = keysDown();
 
         sfx_tick();
         sdui_tick();
+
+        if (sdui_consume_logout_request()) {
+            net_disconnect();
+            sfx_set_bgm("OFF");
+            storage_clear_token();
+            sdui_set_saved_token("");
+            g_pass[0] = '\0';
+            sdui_reset_auth();
+            login_flow(false);
+            wasConnected = true;
+            continue;
+        }
 
         if (net_is_connected()) {
             wasConnected = true;

@@ -1,10 +1,24 @@
 #include "sdui.hpp"
+#include "kbd.hpp"
 #include "net.hpp"
 #include "sfx.hpp"
+#include "sprites.hpp"
+#include "storage.hpp"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "ui_tiles.h"
+#include "studio_font.h"
+#include "scene_plaza_day.h"
+#include "scene_plaza_night.h"
+#include "scene_maplewood.h"
+#include "scene_aurora.h"
+#include "scene_cave.h"
+#include "scene_incubator_idle.h"
+#include "scene_incubator_ready.h"
+#include "scene_shop.h"
 
 static const int MAX_TABS = 6;
 static const int MAX_BTNS = 20;
@@ -40,19 +54,8 @@ struct SduiBar {
 static PrintConsole g_topCon;
 static PrintConsole g_subCon;
 static int g_topBg1 = -1;
+static int g_topBg2 = -1;
 static int g_subBg1 = -1;
-static Keyboard* g_kb = NULL;
-
-static inline int kbd_first_row() {
-    if (g_kb && g_kb->offset_y < 0) {
-        return (-g_kb->offset_y) / 8;
-    }
-    return 14; // defaultKeyboard occupies y=112..191 (rows 14..23)
-}
-
-static inline int kbd_input_row() {
-    return kbd_first_row() - 1; // row 13, directly above the keyboard
-}
 
 static SduiTab g_tabs[MAX_TABS];
 static SduiBtn g_btns[MAX_BTNS];
@@ -75,6 +78,7 @@ static u8 g_viewColors[CHAT_ROWS];
 static bool g_topIsView = false;
 static bool g_kbdVisible = true;
 static bool g_authenticated = false;
+static bool g_logoutRequested = false;
 static char g_savedToken[96];
 static char g_lastError[96];
 
@@ -85,8 +89,17 @@ static int g_toastFrames = 0;
 static char g_inputBuf[INPUT_CAP + 1];
 static int g_inputLen = 0;
 
+// Sprint 3 polish state
+static char g_activeScene[24] = "NONE";
+static bool g_isFishingScene = false;
+static u16 g_sceneCycleBase[4];
+static int g_animTick = 0;
+static int g_fadeFrames = 0;
+static int g_pressedBtnIdx = -1;
+static int g_pressedFrames = 0;
+
 // -----------------------------------------------------------------------------
-// Low-level tile & console helpers (collision-free with Keyboard on Palette 0)
+// Low-level tile & palette helpers
 // -----------------------------------------------------------------------------
 
 static void sanitize_scroll_regs() {
@@ -101,42 +114,51 @@ static void sanitize_scroll_regs() {
     REG_BG3HOFS = 0; REG_BG3VOFS = 0;
 }
 
-static void init_box_tiles_and_palettes(u16* tilePtr, u16* palPtr) {
-    // 4 simple 8x8 4bpp tiles (32 bytes each):
-    // Tile 0: transparent (all 0)
-    // Tile 1: solid fill (pixel index 1)
-    // Tile 2: top bevel (row 0 = index 2, rows 1..7 = index 1)
-    // Tile 3: bottom bevel (rows 0..6 = index 1, row 7 = index 3)
-    u32* t = (u32*)tilePtr;
-    for (int i = 0; i < 8; i++) t[i] = 0x00000000;          // tile 0
-    for (int i = 0; i < 8; i++) t[8 + i] = 0x11111111;      // tile 1
-    t[16] = 0x22222222;                                      // tile 2 row 0
-    for (int i = 1; i < 8; i++) t[16 + i] = 0x11111111;     // tile 2 rows 1..7
-    for (int i = 0; i < 7; i++) t[24 + i] = 0x11111111;     // tile 3 rows 0..6
-    t[31] = 0x33333333;                                      // tile 3 row 7
-
-    // Fill palette indices 1..3 for palettes 1..8 (leaving index 15 text glyphs
-    // and palette 0 Keyboard untouched!)
-    const u16 fills[9][3] = {
-        { RGB15(0,0,0),   RGB15(0,0,0),   RGB15(0,0,0)  }, // 0 unused (keyboard)
-        { RGB15(17,4,5),  RGB15(26,9,10), RGB15(9,2,2)  }, // 1 red
-        { RGB15(4,14,7),  RGB15(9,22,12), RGB15(2,7,3)  }, // 2 green
-        { RGB15(18,13,3), RGB15(26,21,8), RGB15(9,6,1)  }, // 3 yellow/amber
-        { RGB15(4,9,20),  RGB15(9,16,28), RGB15(2,4,10) }, // 4 blue
-        { RGB15(13,5,19), RGB15(21,11,27),RGB15(6,2,9)  }, // 5 purple/magenta
-        { RGB15(3,13,17), RGB15(8,21,25), RGB15(1,6,9)  }, // 6 cyan/teal
-        { RGB15(9,10,12), RGB15(15,17,20),RGB15(5,5,6)  }, // 7 slate/white-muted
-        { RGB15(4,5,7),   RGB15(8,9,12),  RGB15(2,2,3)  }, // 8 dark slate (color 0)
+static void init_ui_palettes(u16* palPtr) {
+    // Palette indices 1..7 are used by ui_tiles.png:
+    //   1 = fill, 2 = sheen, 3 = lower/pressed, 4 = border rim,
+    //   5 = track/frosted fill, 6 = bar fill, 7 = bar gleam
+    // Palette indices 14..15 are used by studio_font.png:
+    //   14 = drop shadow, 15 = text glyph color
+    // On sub screen, banks 0, 9, 10 belong to the custom keyboard (never touch them here!).
+    const u16 fills[9][7] = {
+        { 0, 0, 0, 0, 0, 0, 0 }, // 0 unused
+        // 1 danger (#cf6679)
+        { RGB15(10,4,6),  RGB15(18,8,11),  RGB15(7,3,4),  RGB15(26,12,15), RGB15(4,2,3), RGB15(25,11,14), RGB15(29,17,19) },
+        // 2 positive emerald-teal
+        { RGB15(2,10,9),  RGB15(5,18,16),  RGB15(1,7,6),  RGB15(2,26,23),  RGB15(1,4,4), RGB15(3,24,20),  RGB15(12,29,26) },
+        // 3 gold (#ffb74d)
+        { RGB15(11,8,3),  RGB15(20,14,5),  RGB15(7,5,2),  RGB15(30,21,8),  RGB15(4,3,1), RGB15(29,20,7),  RGB15(31,26,14) },
+        // 4 primary accent (#bb86fc violet)
+        { RGB15(8,5,14),  RGB15(15,10,23), RGB15(5,3,10), RGB15(23,16,31), RGB15(3,2,6), RGB15(21,14,30), RGB15(26,21,31) },
+        // 5 mythic radiant violet
+        { RGB15(11,5,16), RGB15(19,10,26), RGB15(7,3,11), RGB15(26,15,31), RGB15(4,2,7), RGB15(24,13,30), RGB15(28,19,31) },
+        // 6 secondary accent (#03dac6 teal)
+        { RGB15(2,9,10),  RGB15(4,17,18),  RGB15(1,6,7),  RGB15(1,27,25),  RGB15(1,4,5), RGB15(1,25,23),  RGB15(11,30,29) },
+        // 7 elevated neutral (#1e1e26)
+        { RGB15(4,4,6),   RGB15(7,7,10),   RGB15(3,3,4),  RGB15(9,9,12),   RGB15(2,2,3), RGB15(16,16,20), RGB15(22,22,26) },
+        // 8 recessed dark glass (#14141a)
+        { RGB15(2,2,3),   RGB15(4,4,6),    RGB15(2,2,3),  RGB15(6,6,8),    RGB15(2,2,3), RGB15(10,10,13), RGB15(14,14,18) },
     };
 
     for (int p = 1; p <= 8; p++) {
-        palPtr[p * 16 + 1] = fills[p][0];
-        palPtr[p * 16 + 2] = fills[p][1];
-        palPtr[p * 16 + 3] = fills[p][2];
+        for (int k = 0; k < 7; k++) {
+            palPtr[p * 16 + 1 + k] = fills[p][k];
+        }
+        palPtr[p * 16 + 14] = RGB15(1, 1, 2); // crisp dark drop shadow
     }
 
-    // Also give ANSI palette 8 a readable dim-gray text glyph color
-    palPtr[8 * 16 + 15] = RGB15(16, 17, 19);
+    // Crisp hreniuc.net text glyph colors (slot 15)
+    palPtr[1 * 16 + 15]  = RGB15(29, 15, 18); // danger rose
+    palPtr[2 * 16 + 15]  = RGB15(10, 29, 25); // emerald-teal
+    palPtr[3 * 16 + 15]  = RGB15(31, 24, 11); // warm gold
+    palPtr[4 * 16 + 15]  = RGB15(24, 18, 31); // brand violet
+    palPtr[5 * 16 + 15]  = RGB15(27, 17, 31); // mythic violet
+    palPtr[6 * 16 + 15]  = RGB15(10, 29, 28); // brand teal
+    palPtr[7 * 16 + 15]  = RGB15(30, 30, 31); // primary white (#f4f4f6)
+    palPtr[8 * 16 + 15]  = RGB15(18, 18, 21); // secondary muted gray (#9494a3)
+    palPtr[15 * 16 + 14] = RGB15(1, 1, 2);
+    palPtr[15 * 16 + 15] = RGB15(30, 30, 31); // primary white (#f4f4f6)
 }
 
 static inline u8 box_pal_for_color(u8 color) {
@@ -145,37 +167,18 @@ static inline u8 box_pal_for_color(u8 color) {
     return 7;
 }
 
-static inline u8 text_pal_for_color(u8 color, bool subScreen) {
+static inline u8 text_pal_for_color(u8 color) {
     if (color == 0) return 8;
-    if (color == 7) return 15; // crisp pure white
+    if (color == 7) return 15;
     if (color <= 7) return color;
     if (color <= 15) return color;
-    return subScreen ? 15 : 15;
+    return 15;
 }
 
 static inline void set_bg_tile(int bgId, int x, int y, u16 tile, u8 pal) {
     if (bgId < 0 || x < 0 || x >= 32 || y < 0 || y >= 32) return;
     u16* map = bgGetMapPtr(bgId);
     map[y * 32 + x] = (u16)(((pal & 0xF) << 12) | (tile & 0x3FF));
-}
-
-static void fill_bg_rect(int bgId, int x, int y, int w, int h, u8 color, bool bevel) {
-    if (bgId < 0) return;
-    u8 pal = box_pal_for_color(color);
-    for (int dy = 0; dy < h; dy++) {
-        int ry = y + dy;
-        if (ry < 0 || ry >= 24) continue;
-        u16 tile = 1;
-        if (bevel && h >= 2) {
-            if (dy == 0) tile = 2;
-            else if (dy == h - 1) tile = 3;
-        }
-        for (int dx = 0; dx < w; dx++) {
-            int rx = x + dx;
-            if (rx < 0 || rx >= 32) continue;
-            set_bg_tile(bgId, rx, ry, tile, pal);
-        }
-    }
 }
 
 static void clear_bg_rows(int bgId, int yStart, int yEnd) {
@@ -186,6 +189,39 @@ static void clear_bg_rows(int bgId, int yStart, int yEnd) {
         for (int x = 0; x < 32; x++) {
             map[y * 32 + x] = 0;
         }
+    }
+}
+
+static void draw_9slice_box(int bgId, int x, int y, int w, int h, u8 color, u16 baseTile) {
+    if (bgId < 0 || w <= 0 || h <= 0) return;
+    u8 pal = box_pal_for_color(color);
+
+    if (h == 1) {
+        for (int dx = 0; dx < w; dx++) {
+            u16 tile = (dx == 0) ? 10 : ((dx == w - 1) ? 12 : 11);
+            set_bg_tile(bgId, x + dx, y, tile, pal);
+        }
+        return;
+    }
+
+    for (int dy = 0; dy < h; dy++) {
+        int ry = y + dy;
+        if (ry < 0 || ry >= 24) continue;
+        int rowOffset = (dy == 0) ? 0 : ((dy == h - 1) ? 6 : 3);
+        for (int dx = 0; dx < w; dx++) {
+            int rx = x + dx;
+            if (rx < 0 || rx >= 32) continue;
+            int colOffset = (dx == 0) ? 0 : ((dx == w - 1) ? 2 : 1);
+            set_bg_tile(bgId, rx, ry, (u16)(baseTile + rowOffset + colOffset), pal);
+        }
+    }
+}
+
+static void fill_strip(int bgId, int y, u8 color, u16 tile) {
+    if (bgId < 0 || y < 0 || y >= 24) return;
+    u8 pal = box_pal_for_color(color);
+    for (int x = 0; x < 32; x++) {
+        set_bg_tile(bgId, x, y, tile, pal);
     }
 }
 
@@ -205,9 +241,9 @@ static void con_clear_row(PrintConsole* con, int y) {
     }
 }
 
-static void con_write_row(PrintConsole* con, int x, int y, int width, u8 ansiColor, const char* text, bool subScreen) {
+static void con_write_row(PrintConsole* con, int x, int y, int width, u8 ansiColor, const char* text) {
     if (!con || y < 0 || y >= 24 || width <= 0) return;
-    u8 pal = text_pal_for_color(ansiColor, subScreen);
+    u8 pal = text_pal_for_color(ansiColor);
     int len = text ? (int)strlen(text) : 0;
     for (int i = 0; i < width; i++) {
         if (x + i < 0 || x + i >= 32) continue;
@@ -216,9 +252,9 @@ static void con_write_row(PrintConsole* con, int x, int y, int width, u8 ansiCol
     }
 }
 
-static void con_write_centered(PrintConsole* con, int x, int y, int width, u8 ansiColor, const char* text, bool subScreen) {
+static void con_write_centered(PrintConsole* con, int x, int y, int width, u8 ansiColor, const char* text) {
     if (!con || y < 0 || y >= 24 || width <= 0) return;
-    u8 pal = text_pal_for_color(ansiColor, subScreen);
+    u8 pal = text_pal_for_color(ansiColor);
     int len = text ? (int)strlen(text) : 0;
     if (len > width) len = width;
     int pad = (width - len) / 2;
@@ -254,24 +290,87 @@ static char* next_token(char*& cursor) {
 }
 
 // -----------------------------------------------------------------------------
+// Scene backdrop management + subtle hardware blend & fade
+// -----------------------------------------------------------------------------
+
+static void update_top_blend() {
+    if (strcmp(g_activeScene, "NONE") != 0) {
+        REG_BLDCNT = BLEND_ALPHA | BLEND_SRC_BG1 | BLEND_DST_BG2 | BLEND_DST_BACKDROP;
+        REG_BLDALPHA = 11 | (6 << 8);
+    } else {
+        REG_BLDCNT = BLEND_NONE;
+    }
+}
+
+static void refresh_top_scene_card() {
+    if (strcmp(g_activeScene, "NONE") != 0) {
+        // Frosted dark panel on rows 2..20 behind readable VLINE text
+        draw_9slice_box(g_topBg1, 0, 2, 32, 19, 8, 41);
+        clear_bg_rows(g_topBg1, 21, 21);
+    } else {
+        clear_bg_rows(g_topBg1, 2, 21);
+    }
+    update_top_blend();
+}
+
+static void apply_scene(const char* sceneId) {
+    const char* target = (sceneId && sceneId[0]) ? sceneId : "NONE";
+    if (strcmp(g_activeScene, target) == 0) return;
+
+    const void* tiles = NULL;
+    const void* map = NULL;
+    u32 mapLen = 0;
+    const void* pal = NULL;
+    bool fishing = false;
+
+    if (strcmp(target, "PLAZA_DAY") == 0) {
+        tiles = scene_plaza_dayTiles; map = scene_plaza_dayMap; mapLen = scene_plaza_dayMapLen; pal = scene_plaza_dayPal; fishing = true;
+    } else if (strcmp(target, "PLAZA_NIGHT") == 0) {
+        tiles = scene_plaza_nightTiles; map = scene_plaza_nightMap; mapLen = scene_plaza_nightMapLen; pal = scene_plaza_nightPal; fishing = true;
+    } else if (strcmp(target, "MAPLEWOOD") == 0) {
+        tiles = scene_maplewoodTiles; map = scene_maplewoodMap; mapLen = scene_maplewoodMapLen; pal = scene_maplewoodPal; fishing = true;
+    } else if (strcmp(target, "AURORA") == 0) {
+        tiles = scene_auroraTiles; map = scene_auroraMap; mapLen = scene_auroraMapLen; pal = scene_auroraPal; fishing = true;
+    } else if (strcmp(target, "CAVE") == 0) {
+        tiles = scene_caveTiles; map = scene_caveMap; mapLen = scene_caveMapLen; pal = scene_cavePal; fishing = true;
+    } else if (strcmp(target, "INCUBATOR_IDLE") == 0) {
+        tiles = scene_incubator_idleTiles; map = scene_incubator_idleMap; mapLen = scene_incubator_idleMapLen; pal = scene_incubator_idlePal;
+    } else if (strcmp(target, "INCUBATOR_READY") == 0) {
+        tiles = scene_incubator_readyTiles; map = scene_incubator_readyMap; mapLen = scene_incubator_readyMapLen; pal = scene_incubator_readyPal;
+    } else if (strcmp(target, "SHOP") == 0) {
+        tiles = scene_shopTiles; map = scene_shopMap; mapLen = scene_shopMapLen; pal = scene_shopPal;
+    }
+
+    copy_str(g_activeScene, sizeof(g_activeScene), tiles ? target : "NONE");
+    g_isFishingScene = fishing;
+
+    if (tiles) {
+        decompress(tiles, bgGetGfxPtr(g_topBg2), LZ77Vram);
+        dmaCopy(map, bgGetMapPtr(g_topBg2), mapLen);
+        dmaCopy(pal, &BG_PALETTE[10 * 16], 32);
+        memcpy(g_sceneCycleBase, &BG_PALETTE[10 * 16 + 12], sizeof(g_sceneCycleBase));
+        bgShow(g_topBg2);
+        g_fadeFrames = 8;
+    } else {
+        bgHide(g_topBg2);
+    }
+    bgUpdate();
+    if (g_authenticated) refresh_top_scene_card();
+}
+
+// -----------------------------------------------------------------------------
 // Rendering
 // -----------------------------------------------------------------------------
 
 static void draw_header() {
-    fill_bg_rect(g_topBg1, 0, 0, 32, 1, 4, false);
-    con_write_row(&g_topCon, 0, 0, 32, g_hdrColor, g_hdrText, false);
+    fill_strip(g_topBg1, 0, 4, 39);
+    con_write_row(&g_topCon, 0, 0, 32, g_hdrColor, g_hdrText);
 
-    // Row 1 separator (or chat scroll indicator)
     con_clear_row(&g_topCon, 1);
     if (!g_topIsView && g_chatScroll > 0) {
         char ind[48];
         snprintf(ind, sizeof(ind), "--- scrolled +%d (DOWN:new) ---", g_chatScroll);
-        con_write_row(&g_topCon, 0, 1, 32, 3, ind, false);
-    } else {
-        char sep[33];
-        memset(sep, '-', 32);
-        sep[32] = '\0';
-        con_write_row(&g_topCon, 0, 1, 32, 0, sep, false);
+        con_write_row(&g_topCon, 0, 1, 32, 3, ind);
     }
 }
 
@@ -290,7 +389,7 @@ static void draw_chat_rows() {
         if (lineOffset < g_chatCount) {
             int oldest = (g_chatHead - g_chatCount + CHAT_CAP) % CHAT_CAP;
             int idx = (oldest + lineOffset) % CHAT_CAP;
-            con_write_row(&g_topCon, 0, screenRow, 32, g_chatColors[idx], g_chatLines[idx], false);
+            con_write_row(&g_topCon, 0, screenRow, 32, g_chatColors[idx], g_chatLines[idx]);
         } else {
             con_clear_row(&g_topCon, screenRow);
         }
@@ -299,7 +398,7 @@ static void draw_chat_rows() {
 
 static void draw_view_row(int row) {
     if (row < 0 || row >= CHAT_ROWS) return;
-    con_write_row(&g_topCon, 0, 2 + row, 32, g_viewColors[row], g_viewLines[row], false);
+    con_write_row(&g_topCon, 0, 2 + row, 32, g_viewColors[row], g_viewLines[row]);
 }
 
 static void draw_view_rows() {
@@ -310,8 +409,8 @@ static void draw_view_rows() {
 
 static void draw_toast_row() {
     if (g_toastFrames > 0 && g_toastText[0]) {
-        fill_bg_rect(g_topBg1, 0, 22, 32, 1, g_toastColor, false);
-        con_write_row(&g_topCon, 0, 22, 32, 7, g_toastText, false);
+        fill_strip(g_topBg1, 22, g_toastColor, 39);
+        con_write_row(&g_topCon, 0, 22, 32, 7, g_toastText);
     } else {
         clear_bg_rows(g_topBg1, 22, 22);
         con_clear_row(&g_topCon, 22);
@@ -319,113 +418,127 @@ static void draw_toast_row() {
 }
 
 static void draw_input_row() {
-    fill_bg_rect(g_topBg1, 0, 23, 32, 1, 8, false);
+    fill_strip(g_topBg1, 23, 8, 40);
     if (!g_authenticated) {
         con_clear_row(&g_topCon, 23);
         return;
     }
     if (!net_is_connected()) {
-        con_write_row(&g_topCon, 0, 23, 32, 1, "Disconnected - Press A Reconnect", false);
+        con_write_row(&g_topCon, 0, 23, 32, 1, "Disconnected - Press A Reconnect");
         return;
     }
     if (g_kbdVisible) {
         char line[33];
         const char* show = g_inputBuf;
-        if (g_inputLen > 30) {
-            show = g_inputBuf + (g_inputLen - 30);
-        }
+        if (g_inputLen > 30) show = g_inputBuf + (g_inputLen - 30);
         snprintf(line, sizeof(line), "> %.30s", show);
-        con_write_row(&g_topCon, 0, 23, 32, 7, line, false);
+        con_write_row(&g_topCon, 0, 23, 32, 7, line);
 
-        int subRow = kbd_input_row();
-        fill_bg_rect(g_subBg1, 0, subRow, 32, 1, 8, false);
-        con_write_row(&g_subCon, 0, subRow, 32, 7, line, true);
+        int subRow = KBD_INPUT_ROW;
+        fill_strip(g_subBg1, subRow, 8, 40);
+        con_write_row(&g_subCon, 0, subRow, 32, 7, line);
     } else {
-        con_write_row(&g_topCon, 0, 23, 32, 6, "L/R:Tabs  Stylus:Tap", false);
+        con_write_row(&g_topCon, 0, 23, 32, 6, "L/R:Tabs  Up/Dn:Page  Stylus:Tap");
     }
 }
 
 static void draw_tab_bar() {
     clear_bg_rows(g_subBg1, 0, 2);
-    for (int r = 0; r <= 2; r++) {
-        con_clear_row(&g_subCon, r);
-    }
+    for (int r = 0; r <= 2; r++) con_clear_row(&g_subCon, r);
+
     for (int i = 0; i < MAX_TABS; i++) {
         if (!g_tabs[i].id[0]) continue;
+        u8 x = TAB_X[i];
+        u8 w = TAB_W[i];
         u8 bgColor = g_tabs[i].active ? 4 : 8;
-        u8 fgColor = g_tabs[i].active ? 7 : 6;
-        fill_bg_rect(g_subBg1, TAB_X[i], 0, TAB_W[i], 3, bgColor, true);
-        con_write_centered(&g_subCon, TAB_X[i], 1, TAB_W[i], fgColor, g_tabs[i].label, true);
+        u8 fgColor = g_tabs[i].active ? 7 : 0;
+        u8 pal = box_pal_for_color(bgColor);
+
+        if (g_tabs[i].active) {
+            for (int dx = 0; dx < w; dx++) {
+                u16 topT = (dx == 0) ? 22 : ((dx == w - 1) ? 24 : 23);
+                u16 midL = (dx == 0) ? 4 : ((dx == w - 1) ? 6 : 5);
+                set_bg_tile(g_subBg1, x + dx, 0, topT, pal);
+                set_bg_tile(g_subBg1, x + dx, 1, midL, pal);
+                set_bg_tile(g_subBg1, x + dx, 2, midL, pal);
+            }
+        } else {
+            for (int dx = 0; dx < w; dx++) {
+                u16 topT = (dx == 0) ? 25 : ((dx == w - 1) ? 27 : 26);
+                u16 midL = (dx == 0) ? 4 : ((dx == w - 1) ? 6 : 5);
+                set_bg_tile(g_subBg1, x + dx, 0, topT, pal);
+                set_bg_tile(g_subBg1, x + dx, 1, midL, pal);
+                set_bg_tile(g_subBg1, x + dx, 2, 40, pal);
+            }
+        }
+        con_write_centered(&g_subCon, x, 1, w, fgColor, g_tabs[i].label);
         if (g_tabs[i].badge) {
-            con_put_char(&g_subCon, TAB_X[i] + TAB_W[i] - 1, 0, '*', text_pal_for_color(3, true));
+            con_put_char(&g_subCon, x + w - 1, 0, '*', text_pal_for_color(3));
         }
     }
 }
 
-static void draw_button(const SduiBtn& b) {
-    int limitRow = g_kbdVisible ? kbd_input_row() : 24;
+static void draw_button_state(const SduiBtn& b, bool pressed) {
+    int limitRow = g_kbdVisible ? KBD_INPUT_ROW : 24;
     if (b.y >= limitRow) return;
     int maxH = b.h;
-    if (b.y + maxH > limitRow) {
-        maxH = limitRow - b.y;
-    }
+    if (b.y + maxH > limitRow) maxH = limitRow - b.y;
     if (maxH <= 0) return;
 
     u8 bgColor = b.enabled ? b.color : 8;
     u8 fgColor = b.enabled ? 7 : 0;
-    fill_bg_rect(g_subBg1, b.x, b.y, b.w, maxH, bgColor, true);
+    u16 baseTile = pressed ? 13 : 1;
+    draw_9slice_box(g_subBg1, b.x, b.y, b.w, maxH, bgColor, baseTile);
 
     for (int dy = 0; dy < maxH; dy++) {
-        con_write_row(&g_subCon, b.x, b.y + dy, b.w, fgColor, "", true);
+        con_write_row(&g_subCon, b.x, b.y + dy, b.w, fgColor, "");
     }
     int labelRow = b.y + (maxH / 2);
     if (maxH == 2) labelRow = b.y;
-    con_write_centered(&g_subCon, b.x, labelRow, b.w, fgColor, b.label, true);
+    if (pressed && maxH >= 3 && labelRow + 1 < b.y + maxH) labelRow++;
+    con_write_centered(&g_subCon, b.x, labelRow, b.w, fgColor, b.label);
 }
 
 static void draw_bar(const SduiBar& bar) {
-    int limitRow = g_kbdVisible ? kbd_input_row() : 24;
-    if (bar.y >= limitRow) return;
-    int inner = (int)bar.w - 2;
-    if (inner < 2) inner = 2;
+    int limitRow = g_kbdVisible ? KBD_INPUT_ROW : 24;
+    if (bar.y >= limitRow || bar.w < 3) return;
+
+    u8 pal = box_pal_for_color(bar.color);
+    int innerTiles = (int)bar.w - 2;
+    int totalPx = innerTiles * 8;
     int pct = bar.pct > 100 ? 100 : bar.pct;
-    int filled = (inner * pct + 50) / 100;
+    int filledPx = (totalPx * pct + 50) / 100;
 
-    char line[33];
-    int pos = 0;
-    line[pos++] = '[';
-    for (int i = 0; i < inner && pos < 31; i++) {
-        line[pos++] = (i < filled) ? '#' : '.';
+    clear_bg_rows(g_subBg1, bar.y, bar.y);
+    con_clear_row(&g_subCon, bar.y);
+
+    set_bg_tile(g_subBg1, bar.x, bar.y, 28, pal);
+    for (int i = 0; i < innerTiles; i++) {
+        int segPx = filledPx - i * 8;
+        if (segPx < 0) segPx = 0;
+        if (segPx > 8) segPx = 8;
+        set_bg_tile(g_subBg1, bar.x + 1 + i, bar.y, (u16)(29 + segPx), pal);
     }
-    if (pos < 32) line[pos++] = ']';
-    line[pos] = '\0';
-
-    fill_bg_rect(g_subBg1, bar.x, bar.y, bar.w, 1, 8, false);
-    con_write_row(&g_subCon, bar.x, bar.y, bar.w, bar.color, line, true);
+    set_bg_tile(g_subBg1, bar.x + bar.w - 1, bar.y, 38, pal);
 
     int afterX = bar.x + bar.w;
     int rem = 32 - afterX;
     if (bar.label[0] && rem > 1) {
-        fill_bg_rect(g_subBg1, afterX, bar.y, rem, 1, 0, false);
-        clear_bg_rows(g_subBg1, bar.y, bar.y);
-        fill_bg_rect(g_subBg1, bar.x, bar.y, bar.w, 1, 8, false);
         char lbl[33];
         snprintf(lbl, sizeof(lbl), " %s", bar.label);
-        con_write_row(&g_subCon, afterX, bar.y, rem, 7, lbl, true);
+        con_write_row(&g_subCon, afterX, bar.y, rem, 7, lbl);
     }
 }
 
 static void clear_sub_body() {
     clear_bg_rows(g_subBg1, 3, 23);
-    for (int r = 3; r <= 23; r++) {
-        con_clear_row(&g_subCon, r);
-    }
+    for (int r = 3; r <= 23; r++) con_clear_row(&g_subCon, r);
 }
 
 static void redraw_sub_body() {
     clear_sub_body();
     for (int i = 0; i < g_btnCount; i++) {
-        draw_button(g_btns[i]);
+        draw_button_state(g_btns[i], i == g_pressedBtnIdx && g_pressedFrames > 0);
     }
     for (int i = 0; i < g_barCount; i++) {
         draw_bar(g_bars[i]);
@@ -450,43 +563,48 @@ void sdui_init() {
     dmaFillHalfWords(0, BG_PALETTE, 512);
     dmaFillHalfWords(0, BG_PALETTE_SUB, 512);
 
-    // Top Screen: BG0 text console (mapBase 30, tileBase 0), BG1 bars (mapBase 29, tileBase 1)
-    consoleInit(&g_topCon, 0, BgType_Text4bpp, BgSize_T_256x256, 30, 0, true, true);
+    ConsoleFont studioFont;
+    studioFont.gfx = (u16*)studio_fontTiles;
+    studioFont.pal = NULL;
+    studioFont.numColors = 0;
+    studioFont.bpp = 4;
+    studioFont.asciiOffset = 0;
+    studioFont.numChars = 128;
+    studioFont.convertSingleColor = false;
+
+    // Top Screen: BG0 text (map 30, tile 0), BG1 9-slice UI (map 29, tile 1), BG2 scene (map 28, tile 4)
+    consoleInit(&g_topCon, 0, BgType_Text4bpp, BgSize_T_256x256, 30, 0, true, false);
+    consoleSetFont(&g_topCon, &studioFont);
     bgSetPriority(g_topCon.bgId, 0);
+
     g_topBg1 = bgInit(1, BgType_Text4bpp, BgSize_T_256x256, 29, 1);
     bgSetPriority(g_topBg1, 1);
-    init_box_tiles_and_palettes(bgGetGfxPtr(g_topBg1), BG_PALETTE);
+    dmaCopy(ui_tilesTiles, bgGetGfxPtr(g_topBg1), ui_tilesTilesLen);
     clear_bg_rows(g_topBg1, 0, 23);
 
-    // Bottom Screen init order preserves Keyboard on Palette 0:
-    // 1. BG0 subCon (mapBase 29, tileBase 4 -> 64..72 KiB)
-    consoleInit(&g_subCon, 0, BgType_Text4bpp, BgSize_T_256x256, 29, 4, false, true);
+    g_topBg2 = bgInit(2, BgType_Text4bpp, BgSize_T_256x256, 28, 4);
+    bgSetPriority(g_topBg2, 2);
+    bgHide(g_topBg2);
+
+    init_ui_palettes(BG_PALETTE);
+    BG_PALETTE[0] = RGB15(1, 1, 2); // #09090c
+    BG_PALETTE[14] = RGB15(1, 1, 2);
+    BG_PALETTE[15] = RGB15(30, 30, 31);
+
+    // Bottom Screen: BG0 text (map 29, tile 4), BG1 9-slice UI (map 28, tile 5), BG3 Custom Keyboard (map 20, tile 0)
+    consoleInit(&g_subCon, 0, BgType_Text4bpp, BgSize_T_256x256, 29, 4, false, false);
+    consoleSetFont(&g_subCon, &studioFont);
     bgSetPriority(g_subCon.bgId, 0);
 
-    // 2. BG1 subBg1 (mapBase 28, tileBase 5 -> 80+ KiB)
     g_subBg1 = bgInitSub(1, BgType_Text4bpp, BgSize_T_256x256, 28, 5);
     bgSetPriority(g_subBg1, 1);
+    dmaCopy(ui_tilesTiles, bgGetGfxPtr(g_subBg1), ui_tilesTilesLen);
     clear_bg_rows(g_subBg1, 0, 23);
 
-    // 3. BG3 Keyboard (mapBase 20..21 -> 40..44 KiB, tileBase 0 -> 0..27 KiB)
-    g_kb = keyboardGetDefault();
-    keyboardInit(g_kb, 3, BgType_Text4bpp, BgSize_T_256x512, 20, 0, false, true);
-    g_kb->scrollSpeed = 0; // Must be set AFTER keyboardInit's internal memcpy
-    bgSetPriority(g_kb->background, 2);
-
-    // Clear unused rows (10..63) of the keyboard's 256x512 map so wrap-around rows stay blank
-    u16* kbMap = bgGetMapPtr(g_kb->background);
-    for (int i = 32 * 10; i < 32 * 64; i++) {
-        kbMap[i] = 0;
-    }
-
-    // Apply box tiles & palettes 1..8 AFTER keyboardInit so Palette 0 stays intact
-    init_box_tiles_and_palettes(bgGetGfxPtr(g_subBg1), BG_PALETTE_SUB);
+    init_ui_palettes(BG_PALETTE_SUB);
+    kbd_init();
 
     g_kbdVisible = true;
-    keyboardShow();
-    bgShow(g_kb->background);
-    bgSetScroll(g_kb->background, g_kb->offset_x, g_kb->offset_y);
     bgUpdate();
 
     consoleSelect(&g_topCon);
@@ -501,6 +619,7 @@ void sdui_init() {
     g_lastError[0] = '\0';
     g_toastText[0] = '\0';
     g_inputBuf[0] = '\0';
+    g_logoutRequested = false;
 }
 
 void sdui_select_top_console() {
@@ -511,11 +630,14 @@ void sdui_show_boot_screen() {
     g_authenticated = false;
     g_btnCount = 0;
     g_barCount = 0;
+    g_pressedBtnIdx = -1;
+    g_pressedFrames = 0;
+    apply_scene("NONE");
+    sprites_clear_screen(true);
+    sprites_clear_screen(false);
     clear_bg_rows(g_topBg1, 0, 23);
     clear_bg_rows(g_subBg1, 0, 23);
-    for (int r = 0; r < 24; r++) {
-        con_clear_row(&g_subCon, r);
-    }
+    for (int r = 0; r < 24; r++) con_clear_row(&g_subCon, r);
     consoleSelect(&g_topCon);
     consoleClear();
     sdui_set_kbd(true);
@@ -523,9 +645,8 @@ void sdui_show_boot_screen() {
 
 void sdui_prepare_session_screen() {
     clear_bg_rows(g_topBg1, 0, 23);
-    for (int r = 0; r < 24; r++) {
-        con_clear_row(&g_topCon, r);
-    }
+    for (int r = 0; r < 24; r++) con_clear_row(&g_topCon, r);
+    refresh_top_scene_card();
     draw_header();
     if (g_topIsView) draw_view_rows();
     else draw_chat_rows();
@@ -533,6 +654,7 @@ void sdui_prepare_session_screen() {
     draw_input_row();
     draw_tab_bar();
     redraw_sub_body();
+    g_fadeFrames = 8;
 }
 
 void sdui_reset_auth() {
@@ -548,6 +670,10 @@ const char* sdui_get_saved_token() {
     return g_savedToken;
 }
 
+void sdui_set_saved_token(const char* tok) {
+    copy_str(g_savedToken, sizeof(g_savedToken), tok ? tok : "");
+}
+
 const char* sdui_get_last_error() {
     return g_lastError;
 }
@@ -556,23 +682,20 @@ void sdui_clear_last_error() {
     g_lastError[0] = '\0';
 }
 
+bool sdui_consume_logout_request() {
+    if (!g_logoutRequested) return false;
+    g_logoutRequested = false;
+    return true;
+}
+
 void sdui_set_kbd(bool show) {
     g_kbdVisible = show;
-    if (g_kb) {
-        if (show) {
-            int firstRow = kbd_first_row();
-            clear_bg_rows(g_subBg1, firstRow, 23);
-            for (int r = firstRow; r < 24; r++) {
-                con_clear_row(&g_subCon, r);
-            }
-            keyboardShow();
-            bgShow(g_kb->background);
-            bgSetScroll(g_kb->background, g_kb->offset_x, g_kb->offset_y);
-        } else {
-            keyboardHide();
-            bgHide(g_kb->background);
-        }
-        bgUpdate();
+    if (show) {
+        clear_bg_rows(g_subBg1, KBD_FIRST_ROW, 23);
+        for (int r = KBD_FIRST_ROW; r < 24; r++) con_clear_row(&g_subCon, r);
+        kbd_show();
+    } else {
+        kbd_hide();
     }
     if (g_authenticated) {
         redraw_sub_body();
@@ -581,7 +704,7 @@ void sdui_set_kbd(bool show) {
 }
 
 void sdui_draw_login_prompt(const char* prompt, const char* value, bool mask) {
-    int inputRow = kbd_input_row();
+    int inputRow = KBD_INPUT_ROW;
     int promptRow = inputRow - 1;
     if (promptRow < 0) return;
 
@@ -590,7 +713,7 @@ void sdui_draw_login_prompt(const char* prompt, const char* value, bool mask) {
     con_clear_row(&g_subCon, inputRow);
 
     if (prompt && prompt[0]) {
-        con_write_row(&g_subCon, 0, promptRow, 32, 6, prompt, true);
+        con_write_row(&g_subCon, 0, promptRow, 32, 6, prompt);
     }
 
     char display[33];
@@ -603,8 +726,8 @@ void sdui_draw_login_prompt(const char* prompt, const char* value, bool mask) {
     }
     display[2 + len] = '\0';
 
-    fill_bg_rect(g_subBg1, 0, inputRow, 32, 1, 8, false);
-    con_write_row(&g_subCon, 0, inputRow, 32, 7, display, true);
+    fill_strip(g_subBg1, inputRow, 8, 40);
+    con_write_row(&g_subCon, 0, inputRow, 32, 7, display);
 }
 
 void sdui_set_status_line(const char* text, u8 color) {
@@ -629,7 +752,6 @@ static void push_chat_line(u8 color, const char* text) {
     if (g_chatCount < CHAT_CAP) {
         g_chatCount++;
     } else if (g_chatScroll > 0 && g_chatScroll < CHAT_CAP - CHAT_ROWS) {
-        // Keep viewport anchored when user is scrolled up
         g_chatScroll++;
     }
     if (g_authenticated && !g_topIsView) {
@@ -641,7 +763,7 @@ static void push_chat_line(u8 color, const char* text) {
 void sdui_handle_line(const char* rawLine) {
     if (!rawLine || !rawLine[0]) return;
 
-    char buf[512];
+    char buf[2048];
     copy_str(buf, sizeof(buf), rawLine);
     char* cur = buf;
     char* op = next_token(cur);
@@ -656,6 +778,7 @@ void sdui_handle_line(const char* rawLine) {
         if (what && strcmp(what, "LOGIN") == 0) {
             if (cur && cur[0]) {
                 copy_str(g_savedToken, sizeof(g_savedToken), cur);
+                storage_save_token(g_savedToken);
             }
             bool wasAuth = g_authenticated;
             g_authenticated = true;
@@ -664,6 +787,11 @@ void sdui_handle_line(const char* rawLine) {
                 sdui_prepare_session_screen();
             }
         }
+        return;
+    }
+
+    if (strcmp(op, "LOGOUT") == 0) {
+        g_logoutRequested = true;
         return;
     }
 
@@ -699,6 +827,41 @@ void sdui_handle_line(const char* rawLine) {
         return;
     }
 
+    if (strcmp(op, "SCENE") == 0) {
+        apply_scene(cur ? cur : "NONE");
+        return;
+    }
+
+    if (strcmp(op, "BGM") == 0) {
+        sfx_set_bgm(cur ? cur : "OFF");
+        return;
+    }
+
+    if (strcmp(op, "SPR_CLR") == 0) {
+        bool top = !(cur && cur[0] == 'B');
+        sprites_clear_screen(top);
+        return;
+    }
+
+    if (strcmp(op, "SPR") == 0) {
+        char* scrStr = next_token(cur);
+        char* slotStr = next_token(cur);
+        char* xStr = next_token(cur);
+        char* yStr = next_token(cur);
+        if (!scrStr || !slotStr || !xStr || !yStr) return;
+        bool top = (scrStr[0] != 'B');
+        sprites_set(top, atoi(slotStr), atoi(xStr), atoi(yStr), cur ? cur : "NONE");
+        return;
+    }
+
+    if (strcmp(op, "SPR_DATA") == 0) {
+        char* idStr = next_token(cur);
+        char* palStr = next_token(cur);
+        if (!idStr || !palStr || !cur) return;
+        sprites_store_dynamic(idStr, palStr, cur);
+        return;
+    }
+
     if (strcmp(op, "CCLR") == 0) {
         memset(g_chatLines, 0, sizeof(g_chatLines));
         g_chatHead = 0;
@@ -721,9 +884,7 @@ void sdui_handle_line(const char* rawLine) {
     if (strcmp(op, "VCLR") == 0) {
         memset(g_viewLines, 0, sizeof(g_viewLines));
         memset(g_viewColors, 0, sizeof(g_viewColors));
-        if (g_authenticated && g_topIsView) {
-            draw_view_rows();
-        }
+        if (g_authenticated && g_topIsView) draw_view_rows();
         return;
     }
 
@@ -735,9 +896,7 @@ void sdui_handle_line(const char* rawLine) {
         if (row >= 0 && row < CHAT_ROWS) {
             g_viewColors[row] = col;
             copy_str(g_viewLines[row], LINE_LEN, cur ? cur : "");
-            if (g_authenticated && g_topIsView) {
-                draw_view_row(row);
-            }
+            if (g_authenticated && g_topIsView) draw_view_row(row);
         }
         return;
     }
@@ -751,9 +910,9 @@ void sdui_handle_line(const char* rawLine) {
     if (strcmp(op, "CLR") == 0) {
         g_btnCount = 0;
         g_barCount = 0;
-        if (g_authenticated) {
-            clear_sub_body();
-        }
+        g_pressedBtnIdx = -1;
+        g_pressedFrames = 0;
+        if (g_authenticated) clear_sub_body();
         return;
     }
 
@@ -803,7 +962,9 @@ void sdui_handle_line(const char* rawLine) {
         b.color = (u8)atoi(colStr);
         b.enabled = (atoi(enStr) != 0);
         copy_str(b.label, sizeof(b.label), cur ? cur : "");
-        if (g_authenticated) draw_button(b);
+        if (g_authenticated) {
+            draw_button_state(b, found == g_pressedBtnIdx && g_pressedFrames > 0);
+        }
         return;
     }
 
@@ -846,42 +1007,73 @@ void sdui_handle_line(const char* rawLine) {
         char* colStr = next_token(cur);
         g_toastColor = colStr ? (u8)atoi(colStr) : 6;
         copy_str(g_toastText, sizeof(g_toastText), cur ? cur : "");
-        g_toastFrames = 180; // ~3s at 60 FPS
+        g_toastFrames = 180;
         if (g_authenticated) draw_toast_row();
         return;
     }
 
     if (strcmp(op, "SFX") == 0) {
-        sfx_play(cur ? cur : "");
+        const char* cue = cur ? cur : "";
+        sfx_play(cue);
+        sprites_on_sfx(cue);
         return;
     }
 
-    // Legacy plain-text fallback
     if (g_authenticated) {
         push_chat_line(7, rawLine);
     }
 }
 
 void sdui_tick() {
+    g_animTick++;
+
     if (g_toastFrames > 0) {
         g_toastFrames--;
         if (g_toastFrames == 0) {
             g_toastText[0] = '\0';
-            if (g_authenticated) {
-                draw_toast_row();
-            }
+            if (g_authenticated) draw_toast_row();
         }
     }
+
+    // Release tactile pressed button state after brief visual press
+    if (g_pressedFrames > 0) {
+        g_pressedFrames--;
+        if (g_pressedFrames == 0 && g_pressedBtnIdx >= 0 && g_pressedBtnIdx < g_btnCount) {
+            draw_button_state(g_btns[g_pressedBtnIdx], false);
+            g_pressedBtnIdx = -1;
+        }
+    }
+
+    // Smooth 8-frame hardware fade on scene transitions
+    if (g_fadeFrames > 0) {
+        g_fadeFrames--;
+        if (g_fadeFrames == 0) {
+            update_top_blend();
+            REG_BLDY = 0;
+        } else {
+            REG_BLDCNT = BLEND_FADE_BLACK | BLEND_SRC_BG0 | BLEND_SRC_BG1 | BLEND_SRC_BG2 | BLEND_SRC_SPRITE | BLEND_SRC_BACKDROP;
+            REG_BLDY = g_fadeFrames * 2;
+        }
+    }
+
+    // Gentle 60 FPS palette cycling on scene shimmer colors (slots 12..15)
+    if (strcmp(g_activeScene, "NONE") != 0 && (g_animTick % 16) == 0) {
+        int shift = (g_animTick / 16) & 3;
+        for (int i = 0; i < 4; i++) {
+            BG_PALETTE[10 * 16 + 12 + i] = g_sceneCycleBase[(i + shift) & 3];
+        }
+    }
+
+    sprites_tick(g_activeScene, g_isFishingScene);
 }
 
 // -----------------------------------------------------------------------------
-// Input (edge-triggered stylus + shoulder buttons + keyboard)
+// Input (edge-triggered stylus + shoulder buttons + D-pad + keyboard)
 // -----------------------------------------------------------------------------
 
 void sdui_update_input(u32 keysDownMask) {
     if (!g_authenticated) return;
 
-    // 1. Edge-triggered stylus touch
     if (keysDownMask & KEY_TOUCH) {
         touchPosition tp;
         touchRead(&tp);
@@ -896,10 +1088,13 @@ void sdui_update_input(u32 keysDownMask) {
                     break;
                 }
             }
-        } else if (!g_kbdVisible || ty < kbd_input_row()) {
+        } else if (!g_kbdVisible || ty < KBD_INPUT_ROW) {
             for (int i = 0; i < g_btnCount; i++) {
                 const SduiBtn& b = g_btns[i];
                 if (b.enabled && tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.h) {
+                    g_pressedBtnIdx = i;
+                    g_pressedFrames = 6;
+                    draw_button_state(b, true);
                     sfx_play("CLICK");
                     net_send_line("TAP|%s", b.id);
                     break;
@@ -908,7 +1103,6 @@ void sdui_update_input(u32 keysDownMask) {
         }
     }
 
-    // 2. Hardware shoulder buttons for instant tab cycling
     if (keysDownMask & KEY_L) {
         sfx_play("CLICK");
         net_send_line("KEY|L");
@@ -918,7 +1112,6 @@ void sdui_update_input(u32 keysDownMask) {
         net_send_line("KEY|R");
     }
 
-    // 3. D-pad up/down scrolls chat history or forwards to server in VIEW mode
     if (keysDownMask & KEY_UP) {
         if (!g_topIsView) {
             int maxScroll = g_chatCount > CHAT_ROWS ? (g_chatCount - CHAT_ROWS) : 0;
@@ -942,10 +1135,15 @@ void sdui_update_input(u32 keysDownMask) {
             net_send_line("KEY|DOWN");
         }
     }
+    if (keysDownMask & KEY_LEFT) {
+        if (g_topIsView) net_send_line("KEY|LEFT");
+    }
+    if (keysDownMask & KEY_RIGHT) {
+        if (g_topIsView) net_send_line("KEY|RIGHT");
+    }
 
-    // 4. On-screen keyboard (only when visible)
     if (g_kbdVisible) {
-        int key = keyboardUpdate();
+        int key = kbd_update(keysDownMask, keysHeld());
         if (key == '\n') {
             if (g_inputLen > 0) {
                 if (net_is_connected()) {

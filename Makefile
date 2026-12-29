@@ -9,12 +9,6 @@ endif
 include $(DEVKITARM)/ds_rules
 
 #---------------------------------------------------------------------------------
-# TARGET is the name of the output
-# BUILD is the directory where object files & intermediate files will be placed
-# SOURCES is a list of directories containing source code
-# INCLUDES is a list of directories containing extra header files
-# MAXMOD_SOUNDBANK contains a directory of music and sound effect files
-#---------------------------------------------------------------------------------
 TARGET		:=	$(shell basename $(CURDIR))
 
 export GAME_TITLE      := hChat-DS
@@ -26,37 +20,23 @@ export GAME_ICON     := ../icon.bmp
 BUILD		:=	build
 SOURCES		:=	source
 DATA		:=	data
+GRAPHICS	:=	graphics
+AUDIO		:=	audio
 INCLUDES	:=	include
 
 #---------------------------------------------------------------------------------
-# options for code generation
-#---------------------------------------------------------------------------------
 ARCH	:=	-march=armv5te -mtune=arm946e-s -mthumb
 
-CFLAGS	:=	-g -Wall -O2 -ffunction-sections -fdata-sections\
-			$(ARCH)
-
+CFLAGS	:=	-g -Wall -O2 -ffunction-sections -fdata-sections $(ARCH)
 CFLAGS	+=	$(INCLUDE) -DARM9
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions
-
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=ds_arm9.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
 #---------------------------------------------------------------------------------
-# any extra libraries we wish to link with the project (order is important)
-#---------------------------------------------------------------------------------
-LIBS	:= 	-ldswifi9 -lnds9
-
-
-#---------------------------------------------------------------------------------
-# list of directories containing libraries, this must be the top level containing
-# include and lib
-#---------------------------------------------------------------------------------
+LIBS	:= 	-ldswifi9 -lmm9 -lfat -lnds9
 LIBDIRS	:=	$(LIBNDS)
 
-#---------------------------------------------------------------------------------
-# no real need to edit anything past this point unless you need to add additional
-# rules for different file extensions
 #---------------------------------------------------------------------------------
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 #---------------------------------------------------------------------------------
@@ -64,7 +44,9 @@ ifneq ($(BUILD),$(notdir $(CURDIR)))
 export OUTPUT	:=	$(CURDIR)/$(TARGET)
 
 export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
-					$(foreach dir,$(DATA),$(CURDIR)/$(dir))
+					$(foreach dir,$(DATA),$(CURDIR)/$(dir)) \
+					$(foreach dir,$(GRAPHICS),$(CURDIR)/$(dir)) \
+					$(foreach dir,$(AUDIO),$(CURDIR)/$(dir))
 
 export DEPSDIR	:=	$(CURDIR)/$(BUILD)
 
@@ -72,26 +54,32 @@ CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
 CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
 SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+PNGFILES	:=	$(sort $(foreach dir,$(GRAPHICS),$(notdir $(wildcard $(dir)/*.png))))
+export AUDIOFILES := $(sort $(foreach dir,$(AUDIO),$(wildcard $(CURDIR)/$(dir)/*.wav) $(wildcard $(CURDIR)/$(dir)/*.mod)))
 
-#---------------------------------------------------------------------------------
-# use CXX for linking C++ projects, CC for standard C
-#---------------------------------------------------------------------------------
 ifeq ($(strip $(CPPFILES)),)
-#---------------------------------------------------------------------------------
 	export LD	:=	$(CC)
-#---------------------------------------------------------------------------------
 else
-#---------------------------------------------------------------------------------
 	export LD	:=	$(CXX)
-#---------------------------------------------------------------------------------
 endif
-#---------------------------------------------------------------------------------
+
+export GFXOFILES := $(PNGFILES:.png=.o)
+export GFXHDRS   := $(PNGFILES:.png=.h)
+
+ifeq ($(strip $(AUDIOFILES)),)
+	export SOUNDBANK_O :=
+	export SOUNDBANK_H :=
+else
+	export SOUNDBANK_O := soundbank.bin.o
+	export SOUNDBANK_H := soundbank.h soundbank_bin.h
+endif
 
 export OFILES	:=	$(addsuffix .o,$(BINFILES)) \
+			$(SOUNDBANK_O) \
+			$(GFXOFILES) \
 			$(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
 
 export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
-			$(foreach dir,$(LIBDIRS),-I$(dir)/include) \
 			$(foreach dir,$(LIBDIRS),-I$(dir)/include) \
 			-I$(CURDIR)/$(BUILD)
 
@@ -118,6 +106,28 @@ else
 $(OUTPUT).nds	: 	$(OUTPUT).elf
 $(OUTPUT).elf	:	$(OFILES)
 
+# Ensure generated grit & Maxmod headers exist before compiling C++ sources
+$(filter %.o,$(OFILES)) : | $(GFXHDRS) $(SOUNDBANK_H)
+
+#---------------------------------------------------------------------------------
+%.s %.h : %.png %.grit
+#---------------------------------------------------------------------------------
+	@echo grit $(notdir $<)
+	@grit $< -fts -ff $(word 2,$^) -o$*
+
+%.o : %.s
+	@$(CC) -x assembler-with-cpp $(CPPFLAGS) $(ASFLAGS) -c $< -o $@
+
+#---------------------------------------------------------------------------------
+soundbank.bin soundbank.h : $(AUDIOFILES)
+#---------------------------------------------------------------------------------
+	@echo mmutil soundbank.bin
+	@mmutil -d $^ -osoundbank.bin -hsoundbank.h
+
+soundbank.bin.o soundbank_bin.h : soundbank.bin
+	@echo soundbank.bin
+	$(bin2o)
+
 #---------------------------------------------------------------------------------
 %.bin.o	:	%.bin
 #---------------------------------------------------------------------------------
@@ -126,6 +136,6 @@ $(OUTPUT).elf	:	$(OFILES)
 
 -include $(DEPSDIR)/*.d
 
-#---------------------------------------------------------------------------------------
+#---------------------------------------------------------------------------------
 endif
-#---------------------------------------------------------------------------------------
+#---------------------------------------------------------------------------------

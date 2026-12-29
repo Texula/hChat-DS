@@ -13,7 +13,7 @@
 
 static int g_sock = -1;
 static bool g_connected = false;
-static char g_rxBuf[2048];
+static char g_rxBuf[4096];
 static int g_rxLen = 0;
 static int g_pingFrames = 0;
 
