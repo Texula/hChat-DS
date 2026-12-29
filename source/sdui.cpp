@@ -4,6 +4,7 @@
 #include "sfx.hpp"
 #include "sprites.hpp"
 #include "storage.hpp"
+#include "world.hpp"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,8 +77,14 @@ static char g_viewLines[CHAT_ROWS][LINE_LEN];
 static u8 g_viewColors[CHAT_ROWS];
 
 static bool g_topIsView = false;
+static bool g_worldEnabled = false;
+static bool g_worldShowMap = true;
 static bool g_kbdVisible = true;
 static bool g_authenticated = false;
+
+static inline bool is_world_view_live() {
+    return g_authenticated && !g_topIsView && g_worldEnabled && g_worldShowMap;
+}
 static bool g_logoutRequested = false;
 static char g_savedToken[96];
 static char g_lastError[96];
@@ -314,9 +321,78 @@ static void refresh_top_scene_card() {
     update_top_blend();
 }
 
+static void apply_scene(const char* sceneId);
+static void draw_header();
+static void draw_chat_rows();
+static void draw_view_rows();
+static void draw_toast_row();
+static void draw_input_row();
+
+static void draw_chat_ticker() {
+    if (!g_authenticated || !is_world_view_live()) return;
+    int rowsToDraw = (g_toastFrames > 0 && g_toastText[0]) ? 1 : 2;
+    for (int i = 0; i < rowsToDraw; i++) {
+        int screenRow = 21 + i;
+        int offsetFromEnd = (rowsToDraw == 2) ? (1 - i) : 0;
+        fill_strip(g_topBg1, screenRow, 8, 40);
+        if (offsetFromEnd < g_chatCount) {
+            int idx = (g_chatHead - 1 - offsetFromEnd + CHAT_CAP) % CHAT_CAP;
+            con_write_row(&g_topCon, 0, screenRow, 32, g_chatColors[idx], g_chatLines[idx]);
+        } else {
+            con_clear_row(&g_topCon, screenRow);
+        }
+    }
+}
+
+static void sync_top_world_mode() {
+    bool want = is_world_view_live();
+    if (want && !world_is_active()) {
+        clear_bg_rows(g_topBg1, 1, 20);
+        for (int r = 1; r <= 20; r++) con_clear_row(&g_topCon, r);
+        world_enter(g_topBg2);
+        g_fadeFrames = 0;
+        REG_BLDY = 0;
+        REG_BLDCNT = BLEND_ALPHA | BLEND_SRC_BG1 | BLEND_DST_BG2 | BLEND_DST_BACKDROP;
+        REG_BLDALPHA = 11 | (5 << 8);
+        draw_header();
+        draw_chat_ticker();
+        draw_toast_row();
+        draw_input_row();
+    } else if (!want && world_is_active()) {
+        world_exit();
+        g_topBg2 = bgInit(2, BgType_Text4bpp, BgSize_T_256x256, 24, 4);
+        bgSetPriority(g_topBg2, 2);
+        bgSetScroll(g_topBg2, 0, 0);
+        bgHide(g_topBg2);
+        bgUpdate();
+        if (g_authenticated) {
+            refresh_top_scene_card();
+            draw_header();
+            if (g_topIsView) {
+                char prevScene[sizeof(g_activeScene)];
+                memcpy(prevScene, g_activeScene, sizeof(prevScene));
+                prevScene[sizeof(prevScene) - 1] = '\0';
+                copy_str(g_activeScene, sizeof(g_activeScene), "__RELOAD__");
+                apply_scene(prevScene);
+                draw_view_rows();
+            } else {
+                draw_chat_rows();
+            }
+            draw_toast_row();
+            draw_input_row();
+        }
+    }
+}
+
 static void apply_scene(const char* sceneId) {
     const char* target = (sceneId && sceneId[0]) ? sceneId : "NONE";
     if (strcmp(g_activeScene, target) == 0) return;
+
+    if (is_world_view_live()) {
+        copy_str(g_activeScene, sizeof(g_activeScene), target);
+        g_isFishingScene = false;
+        return;
+    }
 
     const void* tiles = NULL;
     const void* map = NULL;
@@ -367,6 +443,7 @@ static void draw_header() {
     fill_strip(g_topBg1, 0, 4, 39);
     con_write_row(&g_topCon, 0, 0, 32, g_hdrColor, g_hdrText);
 
+    if (is_world_view_live()) return;
     con_clear_row(&g_topCon, 1);
     if (!g_topIsView && g_chatScroll > 0) {
         char ind[48];
@@ -412,6 +489,8 @@ static void draw_toast_row() {
     if (g_toastFrames > 0 && g_toastText[0]) {
         fill_strip(g_topBg1, 22, g_toastColor, 39);
         con_write_row(&g_topCon, 0, 22, 32, 7, g_toastText);
+    } else if (is_world_view_live()) {
+        draw_chat_ticker();
     } else {
         clear_bg_rows(g_topBg1, 22, 22);
         con_clear_row(&g_topCon, 22);
@@ -573,7 +652,7 @@ void sdui_init() {
     dmaCopy(ui_tilesTiles, bgGetGfxPtr(g_topBg1), ui_tilesTilesLen);
     clear_bg_rows(g_topBg1, 0, 23);
 
-    g_topBg2 = bgInit(2, BgType_Text4bpp, BgSize_T_256x256, 28, 4);
+    g_topBg2 = bgInit(2, BgType_Text4bpp, BgSize_T_256x256, 24, 4);
     bgSetPriority(g_topBg2, 2);
     bgHide(g_topBg2);
 
@@ -618,6 +697,8 @@ void sdui_select_top_console() {
 }
 
 void sdui_show_boot_screen() {
+    world_exit();
+    g_worldEnabled = false;
     g_authenticated = false;
     g_btnCount = 0;
     g_barCount = 0;
@@ -746,8 +827,12 @@ static void push_chat_line(u8 color, const char* text) {
         g_chatScroll++;
     }
     if (g_authenticated && !g_topIsView) {
-        draw_chat_rows();
-        if (g_chatScroll > 0) draw_header();
+        if (is_world_view_live()) {
+            draw_chat_ticker();
+        } else {
+            draw_chat_rows();
+            if (g_chatScroll > 0) draw_header();
+        }
     }
 }
 
@@ -811,10 +896,53 @@ void sdui_handle_line(const char* rawLine) {
         const char* mode = cur ? cur : "CHAT";
         g_topIsView = (strcmp(mode, "VIEW") == 0);
         if (g_authenticated) {
-            draw_header();
-            if (g_topIsView) draw_view_rows();
-            else draw_chat_rows();
+            sync_top_world_mode();
+            if (!is_world_view_live()) {
+                draw_header();
+                if (g_topIsView) draw_view_rows();
+                else draw_chat_rows();
+            }
         }
+        return;
+    }
+
+    if (strcmp(op, "WMODE") == 0) {
+        g_worldEnabled = (cur && atoi(cur) != 0);
+        if (g_authenticated) sync_top_world_mode();
+        return;
+    }
+
+    if (strcmp(op, "WCLR") == 0) {
+        world_clear_players();
+        return;
+    }
+
+    if (strcmp(op, "WSELF") == 0) {
+        char* xStr = next_token(cur);
+        if (xStr && cur) world_set_self(atoi(xStr), atoi(cur));
+        return;
+    }
+
+    if (strcmp(op, "WPLY") == 0) {
+        char* uStr = next_token(cur);
+        char* xStr = next_token(cur);
+        char* zStr = next_token(cur);
+        if (!uStr || !xStr || !zStr) return;
+        u32 rgb = (cur && cur[0]) ? (u32)strtoul(cur, NULL, 16) : 0xBB86FC;
+        world_upsert_player(uStr, atoi(xStr), atoi(zStr), rgb);
+        return;
+    }
+
+    if (strcmp(op, "WPOS") == 0) {
+        char* uStr = next_token(cur);
+        char* xStr = next_token(cur);
+        if (!uStr || !xStr || !cur) return;
+        world_move_player(uStr, atoi(xStr), atoi(cur));
+        return;
+    }
+
+    if (strcmp(op, "WREM") == 0) {
+        if (cur && cur[0]) world_remove_player(cur);
         return;
     }
 
@@ -830,6 +958,7 @@ void sdui_handle_line(const char* rawLine) {
 
     if (strcmp(op, "SPR_CLR") == 0) {
         bool top = !(cur && cur[0] == 'B');
+        if (top && world_is_active()) return;
         sprites_clear_screen(top);
         return;
     }
@@ -841,6 +970,7 @@ void sdui_handle_line(const char* rawLine) {
         char* yStr = next_token(cur);
         if (!scrStr || !slotStr || !xStr || !yStr) return;
         bool top = (scrStr[0] != 'B');
+        if (top && world_is_active()) return;
         sprites_set(top, atoi(slotStr), atoi(xStr), atoi(yStr), cur ? cur : "NONE");
         return;
     }
@@ -859,8 +989,12 @@ void sdui_handle_line(const char* rawLine) {
         g_chatCount = 0;
         g_chatScroll = 0;
         if (g_authenticated && !g_topIsView) {
-            draw_header();
-            draw_chat_rows();
+            if (is_world_view_live()) {
+                draw_chat_ticker();
+            } else {
+                draw_header();
+                draw_chat_rows();
+            }
         }
         return;
     }
@@ -1038,27 +1172,33 @@ void sdui_tick() {
         }
     }
 
-    // Smooth 8-frame hardware fade on scene transitions
+    // Smooth 8-frame hardware fade on scene transitions (skipped while live world is active)
     if (g_fadeFrames > 0) {
-        g_fadeFrames--;
-        if (g_fadeFrames == 0) {
-            update_top_blend();
+        if (world_is_active()) {
+            g_fadeFrames = 0;
             REG_BLDY = 0;
         } else {
-            REG_BLDCNT = BLEND_FADE_BLACK | BLEND_SRC_BG0 | BLEND_SRC_BG1 | BLEND_SRC_BG2 | BLEND_SRC_SPRITE | BLEND_SRC_BACKDROP;
-            REG_BLDY = g_fadeFrames * 2;
+            g_fadeFrames--;
+            if (g_fadeFrames == 0) {
+                update_top_blend();
+                REG_BLDY = 0;
+            } else {
+                REG_BLDCNT = BLEND_FADE_BLACK | BLEND_SRC_BG0 | BLEND_SRC_BG1 | BLEND_SRC_BG2 | BLEND_SRC_SPRITE | BLEND_SRC_BACKDROP;
+                REG_BLDY = g_fadeFrames * 2;
+            }
         }
     }
 
-    // Gentle 60 FPS palette cycling on scene shimmer colors (slots 12..15)
-    if (strcmp(g_activeScene, "NONE") != 0 && (g_animTick % 16) == 0) {
-        int shift = (g_animTick / 16) & 3;
-        for (int i = 0; i < 4; i++) {
-            BG_PALETTE[10 * 16 + 12 + i] = g_sceneCycleBase[(i + shift) & 3];
+    if (!world_is_active()) {
+        // Gentle 60 FPS palette cycling on scene shimmer colors (slots 12..15)
+        if (strcmp(g_activeScene, "NONE") != 0 && (g_animTick % 16) == 0) {
+            int shift = (g_animTick / 16) & 3;
+            for (int i = 0; i < 4; i++) {
+                BG_PALETTE[10 * 16 + 12 + i] = g_sceneCycleBase[(i + shift) & 3];
+            }
         }
+        sprites_tick(g_activeScene, g_isFishingScene);
     }
-
-    sprites_tick(g_activeScene, g_isFishingScene);
 }
 
 // -----------------------------------------------------------------------------
@@ -1106,34 +1246,45 @@ void sdui_update_input(u32 keysDownMask) {
         net_send_line("KEY|R");
     }
 
-    if (keysDownMask & KEY_UP) {
-        if (!g_topIsView) {
-            int maxScroll = g_chatCount > CHAT_ROWS ? (g_chatCount - CHAT_ROWS) : 0;
-            if (g_chatScroll < maxScroll) {
-                g_chatScroll++;
-                draw_header();
-                draw_chat_rows();
+    if ((keysDownMask & KEY_SELECT) && !g_topIsView && g_worldEnabled) {
+        sfx_play("CLICK");
+        g_worldShowMap = !g_worldShowMap;
+        sync_top_world_mode();
+        sdui_set_status_line(g_worldShowMap ? "Plaza World (SELECT: Chat Log)" : "Chat Log (SELECT: Plaza World)", 6);
+    }
+
+    if (is_world_view_live()) {
+        world_update(keysDownMask, keysHeld(), g_topBg2, &g_topCon);
+    } else {
+        if (keysDownMask & KEY_UP) {
+            if (!g_topIsView) {
+                int maxScroll = g_chatCount > CHAT_ROWS ? (g_chatCount - CHAT_ROWS) : 0;
+                if (g_chatScroll < maxScroll) {
+                    g_chatScroll++;
+                    draw_header();
+                    draw_chat_rows();
+                }
+            } else {
+                net_send_line("KEY|UP");
             }
-        } else {
-            net_send_line("KEY|UP");
         }
-    }
-    if (keysDownMask & KEY_DOWN) {
-        if (!g_topIsView) {
-            if (g_chatScroll > 0) {
-                g_chatScroll--;
-                draw_header();
-                draw_chat_rows();
+        if (keysDownMask & KEY_DOWN) {
+            if (!g_topIsView) {
+                if (g_chatScroll > 0) {
+                    g_chatScroll--;
+                    draw_header();
+                    draw_chat_rows();
+                }
+            } else {
+                net_send_line("KEY|DOWN");
             }
-        } else {
-            net_send_line("KEY|DOWN");
         }
-    }
-    if (keysDownMask & KEY_LEFT) {
-        if (g_topIsView) net_send_line("KEY|LEFT");
-    }
-    if (keysDownMask & KEY_RIGHT) {
-        if (g_topIsView) net_send_line("KEY|RIGHT");
+        if (keysDownMask & KEY_LEFT) {
+            if (g_topIsView) net_send_line("KEY|LEFT");
+        }
+        if (keysDownMask & KEY_RIGHT) {
+            if (g_topIsView) net_send_line("KEY|RIGHT");
+        }
     }
 
     if (g_kbdVisible) {

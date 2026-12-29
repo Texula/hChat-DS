@@ -9,3 +9,4 @@ build.sh
 # Ignore macOS and VS Code metadata
 .DS_Store
 .vscode/
+pokeplatinum/

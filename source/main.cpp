@@ -8,6 +8,7 @@
 #include "sfx.hpp"
 #include "sprites.hpp"
 #include "storage.hpp"
+#include "world.hpp"
 
 static char g_user[32] = {0};
 static char g_pass[32] = {0};
@@ -53,8 +54,8 @@ static bool perform_auth_handshake(bool useToken) {
         return false;
     }
 
-    // Announce Sprint 3 capabilities before login/token
-    net_send_line("VER|3");
+    // Announce VER|4 capabilities (live Plaza World sync) before login/token
+    net_send_line("VER|4");
 
     if (useToken && sdui_get_saved_token()[0]) {
         net_send_line("TOKEN|%s", sdui_get_saved_token());
@@ -124,6 +125,7 @@ static void login_flow(bool allowAutoLogin) {
 int main(void) {
     sdui_init();
     sprites_init();
+    world_init();
     sfx_init();
     storage_init();
 
