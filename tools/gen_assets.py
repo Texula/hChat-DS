@@ -44,7 +44,7 @@ def make_pal(colors_rgb):
 #      5 = dark track / inner recessed fill
 # -----------------------------------------------------------------------------
 def gen_ui_tiles():
-    n_tiles = 50
+    n_tiles = 56
     img = Image.new("P", (n_tiles * 8, 8), 0)
     img.putpalette(make_pal([
         (255, 0, 255),   # 0 transparent
@@ -68,47 +68,49 @@ def gen_ui_tiles():
 
     # Tile 0: transparent
 
-    # Tiles 1..9: 9-slice rounded raised button (TL, T, TR, L, M, R, BL, B, BR)
+    # Tiles 1..9: 9-slice rounded raised button (1px top/bottom/right outer gutter)
     for ti in range(1, 10):
         fill_tile(ti, 1)
-    # Top row (1,2,3)
+    # Top row (1,2,3): y=0 transparent, y=1 border, y=2 sheen
     for ti in (1, 2, 3):
         for x in range(8):
-            put(ti, x, 0, 4)
-            put(ti, x, 1, 2)
-    # Bottom row (7,8,9)
+            put(ti, x, 0, 0)
+            put(ti, x, 1, 4)
+            put(ti, x, 2, 2)
+    # Bottom row (7,8,9): y=7 transparent, y=6 border, y=5 shadow
     for ti in (7, 8, 9):
         for x in range(8):
-            put(ti, x, 7, 4)
-            put(ti, x, 6, 3)
-    # Left col (1,4,7)
+            put(ti, x, 7, 0)
+            put(ti, x, 6, 4)
+            put(ti, x, 5, 3)
+    # Left col (1,4,7): 1px border at x=0 (no double-thick left sheen behind glyphs)
     for ti in (1, 4, 7):
-        for y in range(8):
+        y0 = 1 if ti == 1 else 0
+        y1 = 7 if ti == 7 else 8
+        for y in range(y0, y1):
             put(ti, 0, y, 4)
-    put(4, 1, 0, 2)
-    for y in range(1, 8):
-        put(1, 1, y, 2)
-    for y in range(8):
-        put(4, 1, y, 2)
-    for y in range(7):
-        put(7, 1, y, 1)
-    # Right col (3,6,9)
+    # Right col (3,6,9): x=7 transparent gutter, x=6 border, x=5 shadow
     for ti in (3, 6, 9):
         for y in range(8):
-            put(ti, 7, y, 4)
-            put(ti, 6, y, 3)
-    put(3, 6, 0, 4)
-    put(9, 6, 7, 4)
-    # Round corners
+            put(ti, 7, y, 0)
+        y0 = 1 if ti == 3 else 0
+        y1 = 7 if ti == 9 else 8
+        for y in range(y0, y1):
+            put(ti, 6, y, 4)
+        sy0 = 2 if ti == 3 else 0
+        sy1 = 6 if ti == 9 else 8
+        for y in range(sy0, sy1):
+            put(ti, 5, y, 3)
+    # Crisp 1px rounded corners
     for (ti, x, y, c) in [
-        (1, 0, 0, 0), (1, 1, 0, 4), (1, 0, 1, 4), (1, 1, 1, 2),
-        (3, 7, 0, 0), (3, 6, 0, 4), (3, 7, 1, 4), (3, 6, 1, 2),
-        (7, 0, 7, 0), (7, 1, 7, 4), (7, 0, 6, 4), (7, 1, 6, 3),
-        (9, 7, 7, 0), (9, 6, 7, 4), (9, 7, 6, 4), (9, 6, 6, 3),
+        (1, 0, 1, 0), (1, 1, 1, 4), (1, 0, 2, 4), (1, 1, 2, 2),
+        (3, 6, 1, 0), (3, 5, 1, 4), (3, 6, 2, 4), (3, 5, 2, 2),
+        (7, 0, 6, 0), (7, 1, 6, 4), (7, 0, 5, 4), (7, 1, 5, 3),
+        (9, 6, 6, 0), (9, 5, 6, 4), (9, 6, 5, 4), (9, 5, 5, 3),
     ]:
         put(ti, x, y, c)
 
-    # Tiles 10..12: 1-row rounded pill (L, M, R)
+    # Tiles 10..12: 1-row rounded pill (1px right gutter on tile 12)
     for ti in (10, 11, 12):
         fill_tile(ti, 1)
         for x in range(8):
@@ -118,53 +120,66 @@ def gen_ui_tiles():
             put(ti, x, 7, 4)
     for y in range(8):
         put(10, 0, y, 4)
-        put(12, 7, y, 4)
+        put(12, 7, y, 0)
+        put(12, 6, y, 4)
     for (ti, x, y, c) in [
-        (10, 0, 0, 0), (10, 0, 7, 0), (12, 7, 0, 0), (12, 7, 7, 0)
+        (10, 0, 0, 0), (10, 0, 7, 0), (12, 6, 0, 0), (12, 6, 7, 0)
     ]:
         put(ti, x, y, c)
 
-    # Tiles 13..21: 9-slice PRESSED button state (shifted down / inner top shadow)
+    # Tiles 13..21: 9-slice PRESSED button state (1px right/bottom gutter, shifted down 1px)
     for ti in range(13, 22):
         fill_tile(ti, 3)
     for ti in (13, 14, 15):
         for x in range(8):
             put(ti, x, 0, 0)
-            put(ti, x, 1, 4)
-            put(ti, x, 2, 5)
+            put(ti, x, 1, 0)
+            put(ti, x, 2, 4)
+            put(ti, x, 3, 5)
     for ti in (19, 20, 21):
         for x in range(8):
-            put(ti, x, 7, 4)
-            put(ti, x, 6, 1)
+            put(ti, x, 7, 0)
+            put(ti, x, 6, 4)
+            put(ti, x, 5, 1)
     for ti in (13, 16, 19):
-        for y in range(1 if ti == 13 else 0, 8):
+        y0 = 2 if ti == 13 else 0
+        y1 = 7 if ti == 19 else 8
+        for y in range(y0, y1):
             put(ti, 0, y, 4)
     for ti in (15, 18, 21):
-        for y in range(1 if ti == 15 else 0, 8):
-            put(ti, 7, y, 4)
+        for y in range(8):
+            put(ti, 7, y, 0)
+        y0 = 2 if ti == 15 else 0
+        y1 = 7 if ti == 21 else 8
+        for y in range(y0, y1):
+            put(ti, 6, y, 4)
     for (ti, x, y, c) in [
-        (13, 0, 1, 0), (13, 1, 1, 4), (13, 0, 2, 4),
-        (15, 7, 1, 0), (15, 6, 1, 4), (15, 7, 2, 4),
-        (19, 0, 7, 0), (19, 1, 7, 4), (19, 0, 6, 4),
-        (21, 7, 7, 0), (21, 6, 7, 4), (21, 7, 6, 4),
+        (13, 0, 2, 0), (13, 1, 2, 4), (13, 0, 3, 4),
+        (15, 6, 2, 0), (15, 5, 2, 4), (15, 6, 3, 4),
+        (19, 0, 6, 0), (19, 1, 6, 4), (19, 0, 5, 4),
+        (21, 6, 6, 0), (21, 5, 6, 4), (21, 6, 5, 4),
     ]:
         put(ti, x, y, c)
 
-    # Tiles 22..24: Active connected tab top (rounded top, open bottom)
+    # Tiles 22..24: Unified floating tab pill TOP (row 0: y=0..1 transparent, y=2 border, y=3 sheen)
     for ti in (22, 23, 24):
         fill_tile(ti, 1)
         for x in range(8):
-            put(ti, x, 0, 4)
-            put(ti, x, 1, 2)
-    for y in range(8):
+            put(ti, x, 0, 0)
+            put(ti, x, 1, 0)
+            put(ti, x, 2, 4)
+            put(ti, x, 3, 2)
+    for y in range(3, 8):
         put(22, 0, y, 4)
-        put(22, 1, y, 2)
-        put(24, 7, y, 4)
-        put(24, 6, y, 3)
-    put(22, 0, 0, 0); put(22, 1, 0, 4); put(22, 0, 1, 4); put(22, 1, 1, 2)
-    put(24, 7, 0, 0); put(24, 6, 0, 4); put(24, 7, 1, 4); put(24, 6, 1, 2)
+        put(24, 6, y, 4)
+    for y in range(4, 8):
+        put(24, 5, y, 3)
+    for y in range(8):
+        put(24, 7, y, 0)
+    put(22, 0, 2, 0); put(22, 1, 2, 4); put(22, 0, 3, 4)
+    put(24, 6, 2, 0); put(24, 5, 2, 4); put(24, 6, 3, 4)
 
-    # Tiles 25..27: Inactive recessed tab (shorter top, dark bottom divider)
+    # Tiles 25..27: legacy unused slots preserved so indices 28..49 remain stable
     for ti in (25, 26, 27):
         fill_tile(ti, 5)
         for x in range(8):
@@ -235,6 +250,33 @@ def gen_ui_tiles():
         for y in range(8): put(ti, 7, y, 4)
     for (ti, x, y) in [(41, 0, 0), (43, 7, 0), (47, 0, 7), (49, 7, 7)]:
         put(ti, x, y, 0)
+
+    # Tiles 50..52: Unified floating tab pill MID (row 1)
+    for ti in (50, 51, 52):
+        fill_tile(ti, 1)
+    for y in range(8):
+        put(50, 0, y, 4)
+        put(52, 5, y, 3)
+        put(52, 6, y, 4)
+        put(52, 7, y, 0)
+
+    # Tiles 53..55: Unified floating tab pill BOTTOM (row 2: y=3 shadow, y=4 border, y=5..7 transparent)
+    for ti in (53, 54, 55):
+        fill_tile(ti, 1)
+        for x in range(8):
+            put(ti, x, 3, 3)
+            put(ti, x, 4, 4)
+            put(ti, x, 5, 0)
+            put(ti, x, 6, 0)
+            put(ti, x, 7, 0)
+    for y in range(4):
+        put(53, 0, y, 4)
+        put(55, 5, y, 3)
+        put(55, 6, y, 4)
+    for y in range(8):
+        put(55, 7, y, 0)
+    put(53, 0, 4, 0); put(53, 1, 4, 4); put(53, 0, 3, 4)
+    put(55, 6, 4, 0); put(55, 5, 4, 4); put(55, 6, 3, 4)
 
     img.save(os.path.join(GFX_DIR, "ui_tiles.png"))
     write_grit("ui_tiles.grit", "-gt -gB4 -m! -p! -fts")

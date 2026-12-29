@@ -28,8 +28,8 @@ static const int CHAT_ROWS = 20; // screen rows 2..21
 static const int LINE_LEN = 36;
 static const int INPUT_CAP = 120;
 
-static const u8 TAB_X[MAX_TABS] = { 0, 5, 10, 15, 20, 26 };
-static const u8 TAB_W[MAX_TABS] = { 5, 5,  5,  5,  6,  6 };
+static const u8 TAB_X[MAX_TABS] = { 0, 6, 11, 16, 21, 26 };
+static const u8 TAB_W[MAX_TABS] = { 6, 5,  5,  5,  5,  6 };
 
 struct SduiTab {
     char id[20];
@@ -455,22 +455,13 @@ static void draw_tab_bar() {
         u8 fgColor = g_tabs[i].active ? 7 : 0;
         u8 pal = box_pal_for_color(bgColor);
 
-        if (g_tabs[i].active) {
-            for (int dx = 0; dx < w; dx++) {
-                u16 topT = (dx == 0) ? 22 : ((dx == w - 1) ? 24 : 23);
-                u16 midL = (dx == 0) ? 4 : ((dx == w - 1) ? 6 : 5);
-                set_bg_tile(g_subBg1, x + dx, 0, topT, pal);
-                set_bg_tile(g_subBg1, x + dx, 1, midL, pal);
-                set_bg_tile(g_subBg1, x + dx, 2, midL, pal);
-            }
-        } else {
-            for (int dx = 0; dx < w; dx++) {
-                u16 topT = (dx == 0) ? 25 : ((dx == w - 1) ? 27 : 26);
-                u16 midL = (dx == 0) ? 4 : ((dx == w - 1) ? 6 : 5);
-                set_bg_tile(g_subBg1, x + dx, 0, topT, pal);
-                set_bg_tile(g_subBg1, x + dx, 1, midL, pal);
-                set_bg_tile(g_subBg1, x + dx, 2, 40, pal);
-            }
+        for (int dx = 0; dx < w; dx++) {
+            u16 topT = (dx == 0) ? 22 : ((dx == w - 1) ? 24 : 23);
+            u16 midT = (dx == 0) ? 50 : ((dx == w - 1) ? 52 : 51);
+            u16 botT = (dx == 0) ? 53 : ((dx == w - 1) ? 55 : 54);
+            set_bg_tile(g_subBg1, x + dx, 0, topT, pal);
+            set_bg_tile(g_subBg1, x + dx, 1, midT, pal);
+            set_bg_tile(g_subBg1, x + dx, 2, botT, pal);
         }
         con_write_centered(&g_subCon, x, 1, w, fgColor, g_tabs[i].label);
         if (g_tabs[i].badge) {
@@ -487,16 +478,14 @@ static void draw_button_state(const SduiBtn& b, bool pressed) {
     if (maxH <= 0) return;
 
     u8 bgColor = b.enabled ? b.color : 8;
-    u8 fgColor = b.enabled ? 7 : 0;
+    u8 fgColor = pressed ? 7 : (b.enabled ? 7 : 0);
     u16 baseTile = pressed ? 13 : 1;
     draw_9slice_box(g_subBg1, b.x, b.y, b.w, maxH, bgColor, baseTile);
 
     for (int dy = 0; dy < maxH; dy++) {
         con_write_row(&g_subCon, b.x, b.y + dy, b.w, fgColor, "");
     }
-    int labelRow = b.y + (maxH / 2);
-    if (maxH == 2) labelRow = b.y;
-    if (pressed && maxH >= 3 && labelRow + 1 < b.y + maxH) labelRow++;
+    int labelRow = b.y + (maxH - 1) / 2;
     con_write_centered(&g_subCon, b.x, labelRow, b.w, fgColor, b.label);
 }
 
@@ -532,8 +521,9 @@ static void draw_bar(const SduiBar& bar) {
 }
 
 static void clear_sub_body() {
-    clear_bg_rows(g_subBg1, 3, 23);
-    for (int r = 3; r <= 23; r++) con_clear_row(&g_subCon, r);
+    int endRow = g_kbdVisible ? (KBD_INPUT_ROW - 1) : 23;
+    clear_bg_rows(g_subBg1, 3, endRow);
+    for (int r = 3; r <= endRow; r++) con_clear_row(&g_subCon, r);
 }
 
 static void redraw_sub_body() {
@@ -913,7 +903,10 @@ void sdui_handle_line(const char* rawLine) {
         g_barCount = 0;
         g_pressedBtnIdx = -1;
         g_pressedFrames = 0;
-        if (g_authenticated) clear_sub_body();
+        if (g_authenticated) {
+            clear_sub_body();
+            if (g_kbdVisible) draw_input_row();
+        }
         return;
     }
 
