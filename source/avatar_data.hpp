@@ -165,7 +165,7 @@ struct AvatarGroupDef {
     u16 drawCount;
 };
 
-extern const u32            AVATAR_DL_BLOB[24773];
+extern const u32            AVATAR_DL_BLOB[26789];
 extern const AvatarPartDraw AVATAR_PART_DRAWS[70];
 extern const AvatarPartDraw AV_BASE_PARTS[AV_BASE_COUNT];
 extern const AvatarGroupDef AV_HAIR_GROUPS[AV_HAIR_COUNT];

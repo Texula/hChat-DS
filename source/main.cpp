@@ -54,8 +54,8 @@ static bool perform_auth_handshake(bool useToken) {
         return false;
     }
 
-    // Announce VER|4 capabilities (live Plaza World sync) before login/token
-    net_send_line("VER|4");
+    // Announce VER|5 capabilities (3-button top bar, 32x32 hotbar, scrollable inventory, in-world fishing)
+    net_send_line("VER|5");
 
     if (useToken && sdui_get_saved_token()[0]) {
         net_send_line("TOKEN|%s", sdui_get_saved_token());
@@ -98,7 +98,7 @@ static void login_flow(bool allowAutoLogin) {
 
     while (1) {
         sdui_show_boot_screen();
-        printf("=== hChat-DS v0.4 ===\n");
+        printf("=== hChat-DS v0.5 ===\n");
         printf("WiFi connected!\n");
 
         get_user_input("Enter Username:", g_user, sizeof(g_user), false);
@@ -130,7 +130,7 @@ int main(void) {
     storage_init();
 
     sdui_select_top_console();
-    printf("=== hChat-DS v0.4 ===\n");
+    printf("=== hChat-DS v0.5 ===\n");
     printf("Connecting to WiFi...\n");
 
     if (!net_init_wifi()) {

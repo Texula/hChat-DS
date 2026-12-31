@@ -385,10 +385,13 @@ def add_torus_band(fb, center, R, r_tube, segs=8, rx=0.0, ry=0.0, rz=0.0, arc=No
 def add_hair_cap(fb, theta_front=0.33 * math.pi, theta_side=0.49 * math.pi,
                  theta_back=0.68 * math.pi, thick=0.036, top_lift=0.024, seg_u=8, seg_v=2,
                  y_off=0.015, flare=0.0):
+    seg_v = max(seg_v, 3)
     rx = 0.4134 + thick
     ry = 0.3744 + thick + top_lift
     rz = 0.3900 + thick
-    pole_p = (0.0, ry + y_off, 0.0)
+    dth_min = min(theta_front, theta_side, theta_back) / seg_v
+    k_pole = 1.0 / math.cos(dth_min * 0.5) + 0.01
+    pole_p = (0.0, ry * k_pole + y_off, 0.0)
     pole_n = (0.0, 1.0, 0.0)
     rings_p = []
     rings_n = []
@@ -401,10 +404,12 @@ def add_hair_cap(fb, theta_front=0.33 * math.pi, theta_side=0.49 * math.pi,
             c = math.cos(az)
             blend = c * c
             t_max = (theta_side + (theta_front - theta_side) * blend) if c >= 0 else (theta_side + (theta_back - theta_side) * blend)
+            dth = t_max / seg_v
+            k = 1.0 / (math.cos(math.pi / seg_u) * math.cos(dth * 0.5)) + 0.01
             th = v * t_max
             st, ct = math.sin(th), math.cos(th)
             fl = 1.0 + flare * v * v
-            p = (rx * fl * st * math.sin(az), ry * ct + y_off, rz * fl * st * math.cos(az))
+            p = (rx * fl * k * st * math.sin(az), ry * k * ct + y_off, rz * fl * k * st * math.cos(az))
             n = vnorm((st * math.sin(az) / rx, ct / ry, st * math.cos(az) / rz))
             rp.append(p)
             rn.append(n)

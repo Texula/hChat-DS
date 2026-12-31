@@ -23,6 +23,30 @@
 #include "spr_bait.h"
 #include "spr_pet.h"
 #include "spr_fish.h"
+#include "spr_icon_chat.h"
+#include "spr_icon_cog.h"
+#include "spr_sword.h"
+#include "spr_net.h"
+#include "spr_crate_sm.h"
+#include "spr_egg_sm.h"
+#include "spr_bait_crate_sm.h"
+#include "spr_bait_gold_sm.h"
+#include "spr_bug.h"
+#include "spr_ore.h"
+#include "spr_wood.h"
+#include "spr_gem.h"
+#include "spr_rod_32.h"
+#include "spr_rod_gold_32.h"
+#include "spr_sword_32.h"
+#include "spr_sword_chaos_32.h"
+#include "spr_net_32.h"
+#include "spr_bait_speed_32.h"
+#include "spr_bait_crate_32.h"
+#include "spr_bait_golden_32.h"
+#include "spr_coin_bag_32.h"
+#include "spr_fish_32.h"
+#include "spr_bug_32.h"
+#include "spr_ore_32.h"
 
 static const int USER_SLOTS = 16;
 static const int DYN_CACHE_SIZE = 16;
@@ -55,6 +79,30 @@ static const RomSprite ROM_SPRITES[] = {
     { "bait",                spr_baitTiles,                spr_baitPal,                false },
     { "pet",                 spr_petTiles,                 spr_petPal,                 false },
     { "fish",                spr_fishTiles,                spr_fishPal,                false },
+    { "icon_chat",           spr_icon_chatTiles,           spr_icon_chatPal,           false },
+    { "icon_cog",            spr_icon_cogTiles,            spr_icon_cogPal,            false },
+    { "sword",               spr_swordTiles,               spr_swordPal,               false },
+    { "net",                 spr_netTiles,                 spr_netPal,                 false },
+    { "crate_sm",            spr_crate_smTiles,            spr_crate_smPal,            false },
+    { "egg_sm",              spr_egg_smTiles,              spr_egg_smPal,              false },
+    { "bait_crate_sm",       spr_bait_crate_smTiles,       spr_bait_crate_smPal,       false },
+    { "bait_gold_sm",        spr_bait_gold_smTiles,        spr_bait_gold_smPal,        false },
+    { "bug",                 spr_bugTiles,                 spr_bugPal,                 false },
+    { "ore",                 spr_oreTiles,                 spr_orePal,                 false },
+    { "wood",                spr_woodTiles,                spr_woodPal,                false },
+    { "gem",                 spr_gemTiles,                 spr_gemPal,                 false },
+    { "rod_32",              spr_rod_32Tiles,              spr_rod_32Pal,              true  },
+    { "rod_gold_32",         spr_rod_gold_32Tiles,         spr_rod_gold_32Pal,         true  },
+    { "sword_32",            spr_sword_32Tiles,            spr_sword_32Pal,            true  },
+    { "sword_chaos_32",      spr_sword_chaos_32Tiles,      spr_sword_chaos_32Pal,      true  },
+    { "net_32",              spr_net_32Tiles,              spr_net_32Pal,              true  },
+    { "bait_speed_32",       spr_bait_speed_32Tiles,       spr_bait_speed_32Pal,       true  },
+    { "bait_crate_32",       spr_bait_crate_32Tiles,       spr_bait_crate_32Pal,       true  },
+    { "bait_golden_32",      spr_bait_golden_32Tiles,      spr_bait_golden_32Pal,      true  },
+    { "coin_bag_32",         spr_coin_bag_32Tiles,         spr_coin_bag_32Pal,         true  },
+    { "fish_32",             spr_fish_32Tiles,             spr_fish_32Pal,             true  },
+    { "bug_32",              spr_bug_32Tiles,              spr_bug_32Pal,              true  },
+    { "ore_32",              spr_ore_32Tiles,              spr_ore_32Pal,              true  },
 };
 
 struct DynSprite {
@@ -198,7 +246,7 @@ void sprites_set(bool topScreen, int slot, int x, int y, const char* spriteId) {
         slot,
         x,
         y,
-        topScreen ? 1 : 0, // priority above BG2 scenes (and above BG1 icons on sub)
+        1, // priority 1: above BG1 9-slice boxes (prio 2) and BG2 scenes (prio 2), behind BG0 text counters (prio 0)
         palBank,
         is32 ? SpriteSize_32x32 : SpriteSize_16x16,
         SpriteColorFormat_16Color,

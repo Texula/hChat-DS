@@ -10,3 +10,4 @@ build.sh
 .DS_Store
 .vscode/
 pokeplatinum/
+tools/ref/

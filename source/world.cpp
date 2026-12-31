@@ -37,93 +37,353 @@ struct PlazaNpcDef {
 
 static const PlazaNpcDef PLAZA_NPCS[NUM_NPCS] = {
     {
-        "Barnaby",  9.5f, -5.8f, 3, "Barnaby: Tap Bag->Shop!", -3200,
+        "Barnaby",  9.5f, -5.8f, 3, "Barnaby: Shop open!", -3200,
         { 0xf3d5b5, 0x4a3222, 0x2563eb, 0xfacc15,
           AV_HAIR_MALE_POMPADOUR, AV_EYE_HAPPY, AV_MOUTH_GRIN, AV_BROW_SOFT, AV_CHEEK_BLUSH,
           AV_HAT_TOPHAT, AV_GLASS_NONE, AV_BEARD_MUSTACHE, AV_EAR_NONE, 102, 108 }
     },
     {
-        "Lyra",    -9.5f,  5.8f, 5, "Lyra: Check Qst dailies!", 5200,
+        "Lyra",    -9.5f,  5.8f, 5, "Lyra: Daily quests!", 5200,
         { 0xffe0bd, 0x7e22ce, 0xa855f7, 0xc084fc,
           AV_HAIR_LONG_FLOW, AV_EYE_SPARKLE, AV_MOUTH_SMILE, AV_BROW_ARCHED, AV_CHEEK_BLUSH,
           AV_HAT_CROWN, AV_GLASS_STAR_SHADES, AV_BEARD_NONE, AV_EAR_STAR_DROPS, 100, 94 }
     },
     {
-        "Orin",     9.5f,  5.8f, 6, "Orin: Tap Fish to sell!", -5200,
+        "Orin",     9.5f,  5.8f, 6, "Orin: Fish Market & Contest!", -5200,
         { 0xe6be98, 0x2b2420, 0x0f766e, 0x2dd4bf,
           AV_HAIR_MALE_CURTAINS, AV_EYE_CLASSIC, AV_MOUTH_SMIRK, AV_BROW_THICK, AV_CHEEK_NONE,
           AV_HAT_NONE, AV_GLASS_ROUND_GLASSES, AV_BEARD_GOATEE, AV_EAR_GOLD_HOOPS, 105, 102 }
     },
     {
-        "Pip",      3.8f,  3.4f, 4, "Pip: D-pad/B run/SELECT", -2200,
+        "Pip",      3.8f,  3.4f, 4, "Pip: Plaza Leaderboards!", -2200,
         { 0xf7e1c8, 0xd97706, 0x0284c7, 0x38bdf8,
           AV_HAIR_MALE_FLUFFY, AV_EYE_ANIME, AV_MOUTH_CAT, AV_BROW_SOFT, AV_CHEEK_FRECKLES,
           AV_HAT_CAP, AV_GLASS_NONE, AV_BEARD_NONE, AV_EAR_NONE, 92, 94 }
     },
     {
-        "Garrick", -9.4f,  2.8f, 3, "Garrick: Forge ready soon", 8192,
+        "Garrick", -9.4f,  2.8f, 3, "Garrick: Plaza Forge!", 8192,
         { 0xe2b894, 0x2b2420, 0x451a03, 0xfb923c,
           AV_HAIR_BUZZ_CUT, AV_EYE_DETERMINED, AV_MOUTH_SMIRK, AV_BROW_THICK, AV_CHEEK_NONE,
           AV_HAT_NONE, AV_GLASS_NONE, AV_BEARD_FULL_BEARD, AV_EAR_NONE, 106, 114 }
     },
 };
 
-struct PropInstance {
-    u8 propId;
+struct LandmarkInstance {
+    u8 lmId;
     float xm, zm; // hreniuc.net meters
-    float y;      // 3D height offset
-    float scale;  // multiplier on model scaleF32
+    float y;      // world meters vertical offset
+    s16 rotY;     // 15-bit DS angle (32768 = 2*PI)
+    float scale;  // multiplier on meters (landmarks compiled at inv_scale = 1/4, so 4 * M2U = 5.4)
 };
 
-static const PropInstance PLAZA_PROPS[] = {
-    // Central Jubilife Fountain
-    { PROP_FOUNTAIN,    0.0f,   0.0f,  0.0f, 0.90f },
-    // 4 Sinnoh 3D Buildings
-    { PROP_MART,        9.5f,  -7.4f,  0.0f, 1.00f }, // Barnaby's SHOP
-    { PROP_PC,        -11.5f,   1.1f,  0.0f, 0.88f }, // Garrick's Workshop
-    { PROP_HOUSE_GREEN,-11.6f,  4.9f,  0.0f, 0.88f }, // Lyra's Cottage
-    { PROP_HOUSE_BLUE, 11.5f,   4.8f,  0.0f, 0.80f }, // Orin's Cottage
-    // 6 Jubilife Streetlights
-    { PROP_LAMP,       -2.8f,  -4.6f,  0.0f, 1.65f },
-    { PROP_LAMP,        2.8f,  -4.6f,  0.0f, 1.65f },
-    { PROP_LAMP,       -2.8f,   4.6f,  0.0f, 1.65f },
-    { PROP_LAMP,        2.8f,   4.6f,  0.0f, 1.65f },
-    { PROP_LAMP,        6.2f,  -3.6f,  0.0f, 1.65f },
-    { PROP_LAMP,       -6.2f,   3.6f,  0.0f, 1.65f },
-    // 4 Lake Boulders
-    { PROP_ROCK,      -13.2f,  -3.4f,  0.0f, 0.72f },
-    { PROP_ROCK,       -7.2f,  -8.1f,  0.0f, 0.65f },
-    { PROP_ROCK,       12.8f,  -0.8f,  0.0f, 0.72f },
-    { PROP_ROCK,        8.1f,   2.9f,  0.0f, 0.58f },
-    // North forest border (gap at x = 0 for Home Portal)
-    { PROP_TREE, -14.2f, -9.8f, 0.0f, 1.0f }, { PROP_TREE, -11.4f, -9.8f, 0.0f, 1.0f },
-    { PROP_TREE,  -8.6f, -9.8f, 0.0f, 1.0f }, { PROP_TREE,  -5.8f, -9.8f, 0.0f, 1.0f },
-    { PROP_TREE,  -3.0f, -9.8f, 0.0f, 1.0f }, { PROP_TREE,   3.0f, -9.8f, 0.0f, 1.0f },
-    { PROP_TREE,   5.8f, -9.8f, 0.0f, 1.0f }, { PROP_TREE,   8.6f, -9.8f, 0.0f, 1.0f },
-    { PROP_TREE,  11.4f, -9.8f, 0.0f, 1.0f }, { PROP_TREE,  14.2f, -9.8f, 0.0f, 1.0f },
-    // North back row
-    { PROP_TREE, -12.8f,-11.8f, 0.0f, 1.0f }, { PROP_TREE, -10.0f,-11.8f, 0.0f, 1.0f },
-    { PROP_TREE,  -7.2f,-11.8f, 0.0f, 1.0f }, { PROP_TREE,  -4.4f,-11.8f, 0.0f, 1.0f },
-    { PROP_TREE,   4.4f,-11.8f, 0.0f, 1.0f }, { PROP_TREE,   7.2f,-11.8f, 0.0f, 1.0f },
-    { PROP_TREE,  10.0f,-11.8f, 0.0f, 1.0f }, { PROP_TREE,  12.8f,-11.8f, 0.0f, 1.0f },
-    // South forest border
-    { PROP_TREE, -14.2f, 10.0f, 0.0f, 1.0f }, { PROP_TREE, -11.4f, 10.0f, 0.0f, 1.0f },
-    { PROP_TREE,  -8.6f, 10.0f, 0.0f, 1.0f }, { PROP_TREE,  -5.8f, 10.0f, 0.0f, 1.0f },
-    { PROP_TREE,  -3.0f, 10.0f, 0.0f, 1.0f }, { PROP_TREE,   0.0f, 10.0f, 0.0f, 1.0f },
-    { PROP_TREE,   3.0f, 10.0f, 0.0f, 1.0f }, { PROP_TREE,   5.8f, 10.0f, 0.0f, 1.0f },
-    { PROP_TREE,   8.6f, 10.0f, 0.0f, 1.0f }, { PROP_TREE,  11.4f, 10.0f, 0.0f, 1.0f },
-    { PROP_TREE,  14.2f, 10.0f, 0.0f, 1.0f },
-    // West forest border
-    { PROP_TREE, -14.6f, -6.8f, 0.0f, 1.0f }, { PROP_TREE, -14.6f, -3.6f, 0.0f, 1.0f },
-    { PROP_TREE, -14.6f, -0.4f, 0.0f, 1.0f }, { PROP_TREE, -14.6f,  2.8f, 0.0f, 1.0f },
-    { PROP_TREE, -14.6f,  6.0f, 0.0f, 1.0f },
-    // East forest border
-    { PROP_TREE,  14.6f, -6.8f, 0.0f, 1.0f }, { PROP_TREE,  14.6f, -3.6f, 0.0f, 1.0f },
-    { PROP_TREE,  14.6f, -0.4f, 0.0f, 1.0f }, { PROP_TREE,  14.6f,  2.8f, 0.0f, 1.0f },
-    { PROP_TREE,  14.6f,  6.0f, 0.0f, 1.0f },
+// Exact Hreniuc Plaza landmark placements matching public/chat/world.js addGrandLobbyBackdrop()
+static const LandmarkInstance PLAZA_LM_INSTS[] = {
+    // Central Fountain (0, 0) + 4 Central Benches + 2 Lakeside Benches
+    { LM_FOUNTAIN,         0.00f,   0.00f,  0.00f,      0, 1.00f },
+    { LM_BENCH,            2.51f,   2.51f,  0.00f,   4096, 1.00f }, // +PI/4  -> rotY +PI/4
+    { LM_BENCH,           -2.51f,   2.51f,  0.00f,  -4096, 1.00f }, // +3PI/4 -> rotY -PI/4
+    { LM_BENCH,           -2.51f,  -2.51f,  0.00f, -12288, 1.00f }, // +5PI/4 -> rotY -3PI/4
+    { LM_BENCH,            2.51f,  -2.51f,  0.00f,  12288, 1.00f }, // +7PI/4 -> rotY +3PI/4
+    { LM_BENCH,           -6.75f,  -7.05f,  0.00f,  -4068, 1.00f }, // NW Lagoon bench (rotY -0.78)
+    { LM_BENCH,            7.55f,   1.50f,  0.00f,   8192, 1.00f }, // East Cove bench (rotY +PI/2)
+
+    // Quantum Engine (4.8, -6.2)
+    { LM_QUANTUM_BASE,     4.80f,  -6.20f,  0.00f,      0, 1.00f },
+
+    // North Home Room Portal (0, -8.8)
+    { LM_HOME_PORTAL,      0.00f,  -8.80f,  0.00f,      0, 1.00f },
+
+    // West Garrick's Blacksmith Workshop & Forge (-11.0, 2.8)
+    { LM_SMITHY,         -11.00f,   2.80f,  0.00f,      0, 1.00f },
+
+    // NE Barnaby's Market Stall (10.8, -7.2, rotY = -0.58)
+    { LM_SHOP_STALL,      10.80f,  -7.20f,  0.00f,  -3025, 1.00f },
+
+    // SW Lyra's Quest Notice Board (-10.8, 6.8, rotY = +0.65)
+    { LM_QUEST_BOARD,    -10.80f,   6.80f,  0.00f,   3390, 1.00f },
+
+    // SE Orin's Trade Post (10.8, 6.8, rotY = -0.68)
+    { LM_TRADE_POST,      10.80f,   6.80f,  0.00f,  -3546, 1.00f },
+
+    // East Crystal Waterfall Cliff (12.55, 1.5)
+    { LM_WATERFALL_CLIFF, 12.55f,   1.50f,  0.00f,      0, 1.00f },
+
+    // Three Mystic Fog Trails (East Rift, West Aurora, South Blossom)
+    { LM_GATE_RIFT,       13.55f,  -2.20f,  0.00f,  -8192, 1.00f },
+    { LM_GATE_AURORA,    -13.45f,  -2.85f,  0.00f,   8192, 1.00f },
+    { LM_GATE_BLOSSOM,     0.00f,   9.25f,  0.00f,      0, 1.00f },
+
+    // 12 Twilight Pine & Blossom Trees (exact treeCoords from world.js)
+    { LM_TREE_PINE,      -13.40f,  -9.20f,  0.00f,      0, 1.05f },
+    { LM_TREE_BLOSSOM,    -8.80f,  -9.50f,  0.00f,   2048, 1.12f },
+    { LM_TREE_PINE,       -4.60f,  -9.50f,  0.00f,      0, 0.92f },
+    { LM_TREE_PINE,        4.60f,  -9.50f,  0.00f,      0, 0.96f },
+    { LM_TREE_BLOSSOM,     8.80f,  -9.50f,  0.00f,  -2048, 1.10f },
+    { LM_TREE_PINE,       13.40f,  -9.20f,  0.00f,      0, 1.02f },
+    { LM_TREE_BLOSSOM,   -13.70f,  -5.60f,  0.00f,   4096, 0.96f },
+    { LM_TREE_PINE,      -13.40f,   9.20f,  0.00f,      0, 1.05f },
+    { LM_TREE_BLOSSOM,    -5.20f,   9.50f,  0.00f,   1200, 0.88f },
+    { LM_TREE_PINE,        5.20f,   9.50f,  0.00f,      0, 0.90f },
+    { LM_TREE_BLOSSOM,    13.40f,   9.20f,  0.00f,  -3000, 1.04f },
+    { LM_TREE_PINE,       13.70f,   3.60f,  0.00f,      0, 0.94f },
+
+    // 8 Warm Wrought-Iron Lampposts (exact lampCoords from world.js)
+    { LM_LAMP,            -6.40f,  -8.80f,  0.00f,      0, 1.00f },
+    { LM_LAMP,             6.40f,  -8.80f,  0.00f,      0, 1.00f },
+    { LM_LAMP,           -12.80f,  -0.50f,  0.00f,      0, 1.00f },
+    { LM_LAMP,            12.80f,  -5.80f,  0.00f,      0, 1.00f },
+    { LM_LAMP,           -12.80f,   5.30f,  0.00f,      0, 1.00f },
+    { LM_LAMP,            12.90f,   4.20f,  0.00f,      0, 1.00f },
+    { LM_LAMP,            -4.40f,   8.80f,  0.00f,      0, 1.00f },
+    { LM_LAMP,             4.40f,   8.80f,  0.00f,      0, 1.00f },
+
+    // NW Lagoon Floating Lily Pads & Lotus Blooms (water level y = -0.11m)
+    { LM_LILY_LOTUS,     -12.10f,  -6.90f, -0.11f,      0, 1.00f },
+    { LM_LILY_LOTUS,     -11.50f,  -5.00f, -0.11f,   3200, 0.90f },
+    { LM_LILY_LOTUS,      -9.60f,  -7.40f, -0.11f,   7400, 1.00f },
+    { LM_LILY_LOTUS,     -12.50f,  -5.60f, -0.11f,  -5200, 0.85f },
+
+    // Natural Shoreline Stones framing both organic lakes
+    { LM_SHORE_ROCK,     -13.20f,  -6.40f,  0.00f,   1200, 1.05f },
+    { LM_SHORE_ROCK,     -11.40f,  -8.45f,  0.00f,   5100, 0.95f },
+    { LM_SHORE_ROCK,      -7.80f,  -7.70f,  0.00f,  -2800, 0.90f },
+    { LM_SHORE_ROCK,     -12.40f,  -3.95f,  0.00f,   8400, 0.95f },
+    { LM_SHORE_ROCK,       9.60f,  -0.55f,  0.00f,   2100, 0.95f },
+    { LM_SHORE_ROCK,       8.45f,   2.45f,  0.00f,  -4100, 0.90f },
+    { LM_SHORE_ROCK,      10.90f,   3.60f,  0.00f,   6300, 1.00f },
 };
 
-static const int NUM_PROPS = (int)(sizeof(PLAZA_PROPS) / sizeof(PLAZA_PROPS[0]));
+static const int NUM_LM_INSTS = (int)(sizeof(PLAZA_LM_INSTS) / sizeof(PLAZA_LM_INSTS[0]));
+
+// Exact Aurora Lake landmark placements matching public/chat/world.js addAuroraLakeBackdrop()
+static const LandmarkInstance AURORA_LM_INSTS[] = {
+    // 5 Glowing Teal & Violet Aurora Crystals around the shoreline
+    { LM_AURORA_CRYSTAL_TEAL,   -7.40f, -3.40f, 0.00f,   1200, 0.65f },
+    { LM_AURORA_CRYSTAL_VIOLET, -8.20f,  0.60f, 0.00f,  -1500, 0.82f },
+    { LM_AURORA_CRYSTAL_TEAL,   -6.80f,  4.20f, 0.00f,  -2400, 0.68f },
+    { LM_AURORA_CRYSTAL_VIOLET, -1.80f, -5.20f, 0.00f,   4200, 0.56f },
+    { LM_AURORA_CRYSTAL_TEAL,    1.60f,  4.80f, 0.00f,   3100, 0.58f },
+
+    // 2 Lakeside Park Benches overlooking Aurora Lake
+    { LM_BENCH,                  5.40f, -4.20f, 0.00f,  -5425, 1.00f },
+    { LM_BENCH,                  5.40f,  4.20f, 0.00f, -10953, 1.00f },
+
+    // Mochi's Lakeside Stall (NE shoreline)
+    { LM_MOCHI_STALL,            6.80f, -5.60f, 0.00f,  -3755, 1.00f },
+
+    // East Return Fog Gate back to Hreniuc Plaza
+    { LM_GATE_RETURN_PLAZA,     11.35f,  0.00f, 0.00f,  -8192, 1.00f },
+
+    // West Crystal Cave Entrance on Aurora Lake's left shoreline (-10.15, 0)
+    { LM_CAVE_WEST_GATE,       -10.15f,  0.00f, 0.00f,      0, 1.00f },
+
+    // 8 Frosted Arctic Pines framing the island perimeter
+    { LM_ARCTIC_PINE,          -10.40f, -7.20f, 0.00f,      0, 1.08f },
+    { LM_ARCTIC_PINE,           -5.20f, -7.80f, 0.00f,   2048, 1.15f },
+    { LM_ARCTIC_PINE,            1.80f, -7.80f, 0.00f,  -1500, 0.98f },
+    { LM_ARCTIC_PINE,            8.60f, -7.40f, 0.00f,   4096, 1.05f },
+    { LM_ARCTIC_PINE,          -10.20f,  7.20f, 0.00f,  -3200, 1.12f },
+    { LM_ARCTIC_PINE,           -4.40f,  7.80f, 0.00f,   1200, 0.96f },
+    { LM_ARCTIC_PINE,            2.40f,  7.80f, 0.00f,  -2100, 1.04f },
+    { LM_ARCTIC_PINE,            8.80f,  7.20f, 0.00f,   3000, 1.08f },
+
+    // Frosted shoreline boulders framing the organic lake rim
+    { LM_SHORE_ROCK,            -7.10f, -1.60f, 0.00f,   1800, 1.00f },
+    { LM_SHORE_ROCK,            -5.60f,  3.30f, 0.00f,  -3400, 0.95f },
+    { LM_SHORE_ROCK,             0.40f, -3.95f, 0.00f,   5200, 0.90f },
+    { LM_SHORE_ROCK,            -0.80f,  4.15f, 0.00f,  -1900, 0.95f },
+};
+
+static const int NUM_AURORA_LM_INSTS = (int)(sizeof(AURORA_LM_INSTS) / sizeof(AURORA_LM_INSTS[0]));
+
+// Mochi the Cat Trader NPC at Aurora Lake (exact world.js position 7.45, -6.15)
+static const PlazaNpcDef MOCHI_NPC = {
+    "Mochi", 7.45f, -6.15f, 6, "Mochi: Fish Stall & Daily Quest!", -3755,
+    { 0xfff1dc, 0xd97706, 0x0d9488, 0x5eead4,
+      AV_HAIR_NONE, AV_EYE_ANIME, AV_MOUTH_CAT, AV_BROW_NONE, AV_CHEEK_BLUSH,
+      AV_HAT_CAT_EARS, AV_GLASS_NONE, AV_BEARD_NONE, AV_EAR_NONE, 88, 96 }
+};
+
+// Vael the Crystal Cave Trader NPC beside Crystal Lake Dock (exact crystal_cave.js position 26.9, 7.7)
+static const PlazaNpcDef VAEL_NPC = {
+    "Vael", 26.90f, 7.70f, 5, "Vael: Crystal Apothecary & Trades!", -3546,
+    { 0xf3dac4, 0x7c8ca3, 0xf43f5e, 0xfb7185,
+      AV_HAIR_MALE_CURTAINS, AV_EYE_CLASSIC, AV_MOUTH_SMIRK, AV_BROW_THICK, AV_CHEEK_NONE,
+      AV_HAT_NONE, AV_GLASS_ROUND_GLASSES, AV_BEARD_GOATEE, AV_EAR_NONE, 103, 98 }
+};
+
+// Flora the Blossom Meadow Butterfly Trader & Bait NPC (exact world.js position 5.4, -4.2)
+static const PlazaNpcDef FLORA_NPC = {
+    "Flora", 5.40f, -4.20f, 5, "Flora: Butterfly Shop & Bait!", -3546,
+    { 0xffe5d4, 0xd97706, 0x16a34a, 0xf472b6,
+      AV_HAIR_SIDE_BRAID, AV_EYE_SPARKLE, AV_MOUTH_SMILE, AV_BROW_SOFT, AV_CHEEK_FRECKLES,
+      AV_HAT_NONE, AV_GLASS_ROUND_GLASSES, AV_BEARD_NONE, AV_EAR_PEARL_STUDS, 98, 94 }
+};
+
+// Exact Blossom Meadow landmark placements matching public/chat/world.js addBlossomMeadowBackdrop()
+static const LandmarkInstance MEADOW_LM_INSTS[] = {
+    // Flora's Butterfly & Bait Apothecary Stall (6.2, -5.0, rotY = -0.68)
+    { LM_FLORA_STALL,           6.20f, -5.00f, 0.00f,  -3546, 1.00f },
+
+    // Two Sittable Meadow Benches
+    { LM_BENCH,                -4.80f, -2.80f, 0.00f,   3234, 1.00f },
+    { LM_BENCH,                 4.60f,  3.20f, 0.00f, -12622, 1.00f },
+
+    // 8 Cherry Blossom Trees around the perimeter
+    { LM_TREE_BLOSSOM,        -10.40f, -7.20f, 0.00f,      0, 1.10f },
+    { LM_TREE_BLOSSOM,        -10.60f,  1.20f, 0.00f,   2048, 1.05f },
+    { LM_TREE_BLOSSOM,         -9.80f,  7.20f, 0.00f,  -1500, 1.12f },
+    { LM_TREE_BLOSSOM,         10.40f, -7.00f, 0.00f,   3100, 1.08f },
+    { LM_TREE_BLOSSOM,         10.40f,  1.60f, 0.00f,  -2600, 1.02f },
+    { LM_TREE_BLOSSOM,          9.80f,  7.20f, 0.00f,   1200, 1.10f },
+    { LM_TREE_BLOSSOM,         -4.80f,  7.80f, 0.00f,  -3400, 0.96f },
+    { LM_TREE_BLOSSOM,          4.80f,  7.80f, 0.00f,   4096, 0.98f },
+
+    // 15 Wildflower Clusters matching exact flowerCoords from world.js
+    { LM_MEADOW_FLOWER_A,      -8.40f, -5.60f, 0.00f,      0, 1.00f },
+    { LM_MEADOW_FLOWER_B,      -6.80f, -1.20f, 0.00f,   1500, 1.00f },
+    { LM_MEADOW_FLOWER_A,      -8.80f,  3.40f, 0.00f,   3200, 1.00f },
+    { LM_MEADOW_FLOWER_B,      -4.20f,  5.60f, 0.00f,  -1800, 1.00f },
+    { LM_MEADOW_FLOWER_A,      -1.60f,  4.80f, 0.00f,   2400, 1.00f },
+    { LM_MEADOW_FLOWER_B,       2.40f,  5.80f, 0.00f,  -3100, 1.00f },
+    { LM_MEADOW_FLOWER_A,       7.80f,  4.40f, 0.00f,   4100, 1.00f },
+    { LM_MEADOW_FLOWER_B,       8.60f,  0.40f, 0.00f,  -2200, 1.00f },
+    { LM_MEADOW_FLOWER_A,       8.20f, -5.40f, 0.00f,   1900, 1.00f },
+    { LM_MEADOW_FLOWER_B,      -3.40f, -5.80f, 0.00f,  -1400, 1.00f },
+    { LM_MEADOW_FLOWER_A,      -7.40f,  0.80f, 0.00f,   5200, 1.00f },
+    { LM_MEADOW_FLOWER_B,       3.20f, -1.80f, 0.00f,  -4200, 1.00f },
+    { LM_MEADOW_FLOWER_A,      -2.20f,  1.40f, 0.00f,   3600, 1.00f },
+    { LM_MEADOW_FLOWER_B,       6.40f,  1.20f, 0.00f,   1100, 1.00f },
+    { LM_MEADOW_FLOWER_A,      -6.20f,  5.20f, 0.00f,  -2700, 1.00f },
+
+    // North Return Fog Gate back to Hreniuc Plaza & South Maplewood Gate
+    { LM_GATE_RETURN_MEADOW,    0.00f, -8.35f, 0.00f,      0, 1.00f },
+    { LM_GATE_MAPLEWOOD_SOUTH,  0.00f,  8.35f, 0.00f,      0, 1.00f },
+};
+
+static const int NUM_MEADOW_LM_INSTS = (int)(sizeof(MEADOW_LM_INSTS) / sizeof(MEADOW_LM_INSTS[0]));
+
+// Exact Crystal Cave landmark placements matching public/chat/crystal_cave.js build()
+static const LandmarkInstance CAVE_LM_INSTS[] = {
+    // 24 Colossal Hero Crystal Monoliths framing every cave region
+    { LM_CAVE_CRYSTAL_CYAN,      29.5f, -26.5f, 0.0f,   400, 1.50f },
+    { LM_CAVE_CRYSTAL_AMETHYST,  22.5f, -13.5f, 0.0f,  2100, 1.35f },
+    { LM_CAVE_CRYSTAL_AMETHYST,  10.5f, -27.5f, 0.0f, -1800, 1.75f },
+    { LM_CAVE_CRYSTAL_CYAN,      -3.5f, -27.8f, 0.0f,  3200, 1.65f },
+    { LM_CAVE_CRYSTAL_AMETHYST,   3.5f, -11.5f, 0.0f, -4100, 1.55f },
+    { LM_CAVE_CRYSTAL_CYAN,     -11.5f, -11.8f, 0.0f,  1500, 1.45f },
+    { LM_CAVE_CRYSTAL_MAGENTA,  -38.0f, -16.2f, 0.0f,  5200, 1.85f },
+    { LM_CAVE_CRYSTAL_MAGENTA,  -38.5f, -10.0f, 0.0f, -2900, 2.05f },
+    { LM_CAVE_CRYSTAL_AMETHYST, -38.0f,  -3.8f, 0.0f,  6400, 1.80f },
+    { LM_CAVE_CRYSTAL_MAGENTA,  -20.5f, -10.0f, 0.0f, -1200, 1.75f },
+    { LM_CAVE_CRYSTAL_CYAN,      -3.5f,  -9.5f, 0.0f,  2700, 1.70f },
+    { LM_CAVE_CRYSTAL_SAPPHIRE,   5.5f,   9.8f, 0.0f, -3600, 1.60f },
+    { LM_CAVE_CRYSTAL_CYAN,      -8.5f,   9.6f, 0.0f,  4900, 1.55f },
+    { LM_CAVE_CRYSTAL_CYAN,      11.4f,  10.0f, 0.0f, -5100, 1.90f },
+    { LM_CAVE_CRYSTAL_SAPPHIRE,  12.6f,   5.4f, 0.0f,  1100, 1.40f },
+    { LM_CAVE_CRYSTAL_SAPPHIRE,  12.6f,  14.6f, 0.0f, -2200, 1.40f },
+    { LM_CAVE_CRYSTAL_CYAN,      37.8f,   4.0f, 0.0f,  3800, 1.65f },
+    { LM_CAVE_CRYSTAL_AMBER,     38.2f,  10.0f, 0.0f, -4500, 1.75f },
+    { LM_CAVE_CRYSTAL_SAPPHIRE,  37.8f,  16.0f, 0.0f,  1900, 1.60f },
+    { LM_CAVE_CRYSTAL_MAGENTA,    2.5f,  11.2f, 0.0f, -3100, 1.60f },
+    { LM_CAVE_CRYSTAL_AMETHYST, -13.5f,  11.4f, 0.0f,  2400, 1.65f },
+    { LM_CAVE_CRYSTAL_MAGENTA,   -2.0f,  27.6f, 0.0f, -1400, 1.40f },
+    { LM_CAVE_CRYSTAL_MAGENTA,  -33.5f,  13.8f, 0.0f,  4300, 1.85f },
+    { LM_CAVE_CRYSTAL_AMETHYST, -33.5f,  26.2f, 0.0f, -2600, 1.45f },
+
+    // Dividing ridge & perimeter dark obsidian cavern boulders framing the S-path walls
+    { LM_CAVE_BOULDER,           16.0f, -11.5f, 0.0f,   900, 1.45f },
+    { LM_CAVE_BOULDER,            9.5f, -10.5f, 0.0f, -2100, 1.55f },
+    { LM_CAVE_BOULDER,          -16.5f, -10.2f, 0.0f,  3400, 1.60f },
+    { LM_CAVE_BOULDER,          -21.0f,  10.0f, 0.0f, -4200, 1.65f },
+    { LM_CAVE_BOULDER,          -15.5f,  10.4f, 0.0f,  1800, 1.50f },
+    { LM_CAVE_BOULDER,           -2.0f,  10.2f, 0.0f, -1600, 1.45f },
+    { LM_CAVE_BOULDER,           27.5f, -11.2f, 0.0f,  2900, 1.55f },
+    { LM_CAVE_BOULDER,           35.5f, -10.5f, 0.0f, -3300, 1.65f },
+    { LM_CAVE_BOULDER,          -28.5f,  10.2f, 0.0f,  4700, 1.55f },
+    { LM_CAVE_BOULDER,           18.0f, -27.2f, 0.0f, -2500, 1.40f },
+    { LM_CAVE_BOULDER,          -16.0f, -27.0f, 0.0f,  1300, 1.50f },
+    { LM_CAVE_BOULDER,           20.0f,  26.5f, 0.0f, -3800, 1.45f },
+    { LM_CAVE_BOULDER,          -18.0f,  26.8f, 0.0f,  2200, 1.50f },
+
+    // East Return Fog Portal back to Aurora Lake (35.4, -20.0)
+    { LM_CAVE_RETURN_GATE,       35.4f, -20.0f, 0.0f,     0, 1.00f },
+
+    // Far West Boss Sanctum Archway (-35.5, 20.0, facing East +X)
+    { LM_CAVE_BOSS_ARCH,        -35.5f,  20.0f, 0.0f,  8192, 1.00f },
+
+    // SE Cozy Chill Terrace Benches & Vael's Apothecary Stall
+    { LM_BENCH,                  28.8f,   5.2f, 0.0f, -5840, 1.00f },
+    { LM_BENCH,                  28.8f,  14.8f, 0.0f,-10536, 1.00f },
+    { LM_VAEL_STALL,             28.05f,  7.15f, 0.0f, -3546, 1.00f },
+};
+
+static const int NUM_CAVE_LM_INSTS = (int)(sizeof(CAVE_LM_INSTS) / sizeof(CAVE_LM_INSTS[0]));
+
+// Exact 3 harvestable Iron Ore Veins from server.js / crystal_cave.js
+struct IronVeinDef {
+    const char* id;
+    float x, z;
+    s16 rotY;
+};
+
+static const int NUM_IRON_VEINS = 3;
+static const IronVeinDef IRON_VEINS[NUM_IRON_VEINS] = {
+    { "iron_vein_1",  19.0f, -23.7f,   730 }, // NE entry corridor
+    { "iron_vein_2",  -6.0f,  -5.6f,  -939 }, // Middle cavern corridor
+    { "iron_vein_3", -24.0f,  16.0f,  1147 }, // SW southern approach
+};
+
+// Exact 29-node Crystal Cave S-Path spine from public/chat/crystal_cave.js
+struct CavePathNode {
+    float x, z, r;
+};
+
+static const int NUM_CAVE_NODES = 29;
+static const CavePathNode CAVE_S_PATH[NUM_CAVE_NODES] = {
+    {  35.4f, -20.0f, 3.4f }, {  30.8f, -20.0f, 4.2f }, {  22.5f, -20.0f, 3.6f },
+    {  11.5f, -20.0f, 5.2f }, {   3.5f, -20.0f, 6.4f }, {  -4.5f, -20.0f, 6.2f }, { -13.0f, -20.0f, 4.5f },
+    { -21.8f, -19.2f, 4.9f }, { -28.6f, -15.2f, 6.1f }, { -31.2f, -10.0f, 6.6f }, { -28.6f,  -4.8f, 6.1f }, { -21.8f,  -0.8f, 4.9f },
+    { -12.5f,   0.0f, 4.8f }, {  -3.5f,   0.0f, 6.4f }, {   4.5f,   0.0f, 6.2f }, {  11.5f,   0.2f, 4.2f },
+    {  18.2f,   0.9f, 4.5f }, {  25.0f,   2.6f, 5.5f }, {  30.2f,   7.2f, 6.4f }, {  30.2f,  12.8f, 6.4f },
+    {  25.0f,  17.4f, 5.5f }, {  18.2f,  19.1f, 4.5f }, {  11.5f,  19.8f, 4.0f },
+    {   5.0f,  20.0f, 6.0f }, {  -2.0f,  20.0f, 6.4f }, {  -9.5f,  20.0f, 5.6f }, { -19.5f,  20.0f, 3.9f },
+    { -28.8f,  20.0f, 4.9f }, { -33.2f,  20.0f, 3.0f },
+};
+
+// Exact Crystal Lake Fishing Dock bounds from public/chat/crystal_cave.js CRYSTAL_LAKE_DOCK
+static const float CDOCK_MIN_X  = 21.8f;
+static const float CDOCK_MAX_X  = 26.2f;
+static const float CDOCK_MIN_Z  =  8.9f;
+static const float CDOCK_MAX_Z  = 11.1f;
+static const float CDOCK_CX     = 24.0f;
+static const float CDOCK_CZ     = 10.0f;
+static const float CDOCK_HALF_X =  2.2f;
+static const float CDOCK_HALF_Z =  1.1f;
+
+// Exact Quantum Engine world position & interact radius from public/chat/world.js
+static const float QE_X = 4.80f;
+static const float QE_Z = -6.20f;
+static const float QE_INTERACT_RADIUS = 3.40f;
+
+// Exact NW Timber Pier configuration from public/chat/world.js LOBBY_PIER_CFG
+static const float PIER_X = -8.70f;
+static const float PIER_Z = -5.00f;
+static const float PIER_HALF_X = 1.72f;
+static const float PIER_HALF_Z = 0.92f;
+static const float PIER_COS = 0.85770868f;  // cos(-0.54)
+static const float PIER_SIN = -0.51413599f; // sin(-0.54)
+static const s16   PIER_ROTY_15 = -2816;    // -0.54 * 16384 / PI
+
+// Exact Aurora Lake Timber Fishing Dock configuration from public/chat/world.js AURORA_LAKE_DOCK_CFG
+static const float ADOCK_MIN_X = 1.55f;
+static const float ADOCK_MAX_X = 5.55f;
+static const float ADOCK_MIN_Z = -1.02f;
+static const float ADOCK_MAX_Z = 1.02f;
+static const float ADOCK_CX    = 3.55f;
+static const float ADOCK_CZ    = 0.00f;
+static const float ADOCK_HALF_X = 2.00f;
+static const float ADOCK_HALF_Z = 1.02f;
 
 struct RemotePlayer {
     bool active;
@@ -140,10 +400,14 @@ struct RemotePlayer {
 
 static bool g_inited = false;
 static bool g_active = false;
+static int g_zone = ZONE_PLAZA;
+static int g_zoneCooldown = 0;
+static bool g_zoneTransitionPending = false;
+static u8 g_veinsReadyMask = 0x07; // bit 0..2 = iron_vein_1..3 ready state
 
-// Preloaded GL texture IDs (all uploaded once to VRAM_D / VRAM_E)
-static int g_propTexIds[16];
-static int g_terTexIds[TEX_TERRAIN_COUNT];
+// Preloaded GL texture IDs (live VRAM_D = 64KB ground + 2KB small + 9.2KB faces = 76.8KB / 128KB)
+static int g_groundTexId = 0;
+static int g_smallTexIds[4]; // [0]=LAGOON, [1]=COVE, [2]=AURORA water, [3]=PIER_WOOD
 static int g_charFaceTexIds[MAX_CHARS];
 
 static float g_selfX = 0.0f;
@@ -153,6 +417,7 @@ static s16 g_selfTargetYaw = 0;
 static u16 g_selfWalkPhase = 0;
 static bool g_selfMoving = false;
 static bool g_wasMoving = false;
+static bool g_selfFishing = false;
 static int g_selfIdleFrames = 99;
 static bool g_selfSpawnedOnce = false;
 static int g_moveSendTimer = 0;
@@ -166,35 +431,50 @@ static AvatarConfig g_selfAvatar = {
 };
 
 static s16 g_npcYaw[NUM_NPCS];
+static s16 g_mochiYaw = -3755;
+static s16 g_vaelYaw = -3546;
+static s16 g_floraYaw = -3546;
 
 static float g_camX = 0.0f;
 static float g_camZ = 5.2f * M2U;
 
 static RemotePlayer g_remotes[MAX_REMOTES];
 
-// Precomputed integer/fixed-point ground grid & prop transform caches (zero per-tile floats)
-static const int GRID_GX_MIN = -12;
-static const int GRID_GX_MAX = 12;
-static const int GRID_NX = GRID_GX_MAX - GRID_GX_MIN + 1; // 25
-static const int GRID_GZ_MIN = -9;
-static const int GRID_GZ_MAX = 9;
-static const int GRID_NZ = GRID_GZ_MAX - GRID_GZ_MIN + 1; // 19
+// Precomputed integer/fixed-point ground grid, round lake vertices & landmark caches (zero per-frame float divides)
+static const int MAX_GROUND_SUB = 8; // 4x4 for Plaza/Aurora, 8x8 for 80x60 Crystal Cave
+static int g_groundSub = 4;
+static v16 g_groundVx[MAX_GROUND_SUB + 1];
+static v16 g_groundVz[MAX_GROUND_SUB + 1];
+static t16 g_groundU[MAX_GROUND_SUB + 1];
+static t16 g_groundV[MAX_GROUND_SUB + 1];
 
-static u8  g_groundSurf[GRID_NZ][GRID_NX];
-static v16 g_gridVx[GRID_NX + 1]; // world X / 8 in v16 (1.3.12)
-static v16 g_gridVz[GRID_NZ + 1]; // world Z / 8 in v16 (1.3.12)
-static s32 g_gridCxF32[GRID_NX];  // cell center X in f32 (20.12)
-static s32 g_gridCzF32[GRID_NZ];  // cell center Z in f32 (20.12)
-
-struct CachedProp {
-    u8 propId;
-    s32 x3f, y3f, yShadow3f, z3f, sf;
+struct CachedLake {
+    v16 cx, cz;
+    v16 px[PLAZA_LAKE_SEGS];
+    v16 pz[PLAZA_LAKE_SEGS];
+    t16 cu, cv;
+    t16 pu[PLAZA_LAKE_SEGS];
+    t16 pv[PLAZA_LAKE_SEGS];
 };
-static CachedProp g_cachedProps[NUM_PROPS];
+static CachedLake g_cachedLakes[4]; // 0=NW Lagoon, 1=East Cove, 2=Aurora Lake, 3=Crystal Lake
+
+struct CachedLm {
+    u8 lmId;
+    s16 rotY;
+    s32 x3f, y3f, z3f, sf;
+};
+static CachedLm g_cachedLms[NUM_LM_INSTS];
+static CachedLm g_cachedAuroraLms[NUM_AURORA_LM_INSTS];
+static CachedLm g_cachedCaveLms[NUM_CAVE_LM_INSTS];
+static CachedLm g_cachedMeadowLms[NUM_MEADOW_LM_INSTS];
 
 static s32 g_pierXF32 = 0;
 static s32 g_pierZF32 = 0;
-static s32 g_pierFrontZF32 = 0;
+static s32 g_adockXF32 = 0;
+static s32 g_adockZF32 = 0;
+static s32 g_cdockXF32 = 0;
+static s32 g_cdockZF32 = 0;
+static s32 g_lmBaseScaleF = 0;
 
 // Camera basis cache for floating nametag projection
 static float g_camFwdY = 0.0f, g_camFwdZ = -1.0f;
@@ -554,39 +834,280 @@ static int size_to_gl_enum(u16 px) {
     }
 }
 
-static int wrap_bits_to_gl(u8 wb) {
-    int p = 0;
-    if (wb & 1) p |= GL_TEXTURE_WRAP_S;
-    if (wb & 2) p |= GL_TEXTURE_WRAP_T;
-    if (wb & 4) p |= GL_TEXTURE_FLIP_S;
-    if (wb & 8) p |= GL_TEXTURE_FLIP_T;
-    return p;
+static void to_pier_local(float x, float z, float& lx, float& lz) {
+    float dx = x - PIER_X;
+    float dz = z - PIER_Z;
+    lx = dx * PIER_COS - dz * PIER_SIN;
+    lz = dx * PIER_SIN + dz * PIER_COS;
+}
+
+static void from_pier_local(float lx, float lz, float& x, float& z) {
+    x = PIER_X + lx * PIER_COS + lz * PIER_SIN;
+    z = PIER_Z - lx * PIER_SIN + lz * PIER_COS;
 }
 
 static bool is_on_pier(float x, float z) {
-    return x >= -10.4f && x <= -6.7f && z >= -5.8f && z <= -4.2f;
+    float lx, lz;
+    to_pier_local(x, z, lx, lz);
+    return fabsf(lx) <= (PIER_HALF_X - 0.06f) && fabsf(lz) <= (PIER_HALF_Z - 0.08f);
+}
+
+static bool is_on_aurora_dock(float x, float z) {
+    return x >= ADOCK_MIN_X && x <= ADOCK_MAX_X && z >= ADOCK_MIN_Z && z <= ADOCK_MAX_Z;
+}
+
+static bool is_on_cave_dock(float x, float z) {
+    return x >= CDOCK_MIN_X && x <= CDOCK_MAX_X && z >= CDOCK_MIN_Z && z <= CDOCK_MAX_Z;
 }
 
 static float ground_y_at(float x, float z) {
-    return is_on_pier(x, z) ? 0.19f : 0.01f;
+    if (g_zone == ZONE_MEADOW) {
+        return 0.01f;
+    }
+    if (g_zone == ZONE_CAVE) {
+        return is_on_cave_dock(x, z) ? (0.12f * M2U) : 0.01f;
+    }
+    if (g_zone == ZONE_AURORA) {
+        return is_on_aurora_dock(x, z) ? (0.12f * M2U) : 0.01f;
+    }
+    return is_on_pier(x, z) ? (0.12f * M2U) : 0.01f;
 }
 
-static bool can_stand_at(float x, float z) {
-    if (x < -12.4f || x > 12.4f || z < -8.2f || z > 8.4f) return false;
-    if (hypotf(x, z) < 2.15f) return false;
-    if (!is_on_pier(x, z)) {
-        float dlx = (x - (-10.4f)) / 2.85f;
-        float dlz = (z - (-6.0f)) / 2.28f;
-        if (dlx * dlx + dlz * dlz < 1.0f) return false;
+// 1-to-1 cross-platform collision resolver matching public/chat/world.js clampToRoom("blossom_meadow")
+static void clamp_meadow_pos(float tx, float tz, float& outX, float& outZ) {
+    float x = tx;
+    float z = tz;
+    if (x < -11.4f) x = -11.4f;
+    if (x >  11.4f) x =  11.4f;
+    if (z <  -8.3f) z =  -8.3f;
+    if (z >   8.3f) z =   8.3f;
+    outX = x;
+    outZ = z;
+}
+
+// 1-to-1 cross-platform collision resolver matching public/chat/crystal_cave.js clampPosition()
+static void clamp_cave_pos(float tx, float tz, float prevX, float prevZ, float& outX, float& outZ) {
+    float x = tx;
+    float z = tz;
+    if (x < -38.8f) x = -38.8f;
+    if (x >  38.8f) x =  38.8f;
+    if (z < -28.8f) z = -28.8f;
+    if (z >  28.8f) z =  28.8f;
+
+    // 1. Free walking on the Crystal Lake fishing dock
+    if (is_on_cave_dock(x, z)) {
+        outX = x;
+        outZ = z;
+        return;
     }
-    float dcx = (x - 10.6f) / 2.15f;
-    float dcz = (z - 1.5f) / 2.00f;
-    if (dcx * dcx + dcz * dcz < 1.0f) return false;
-    if (x > 7.7f && x < 11.4f && z > -8.5f && z < -6.3f) return false;   // Barnaby's Shop
-    if (x > -13.2f && x < -9.8f && z > -0.1f && z < 2.3f) return false;  // Garrick's Workshop
-    if (x > -13.0f && x < -10.2f && z > 3.9f && z < 5.9f) return false;  // Lyra's Cottage
-    if (x > 9.9f && x < 13.1f && z > 3.6f && z < 6.0f) return false;     // Orin's Cottage
-    return true;
+
+    // 2. Keep out of recessed Crystal Lake (cx=19, cz=10, rx=5.4, rz=5.6)
+    const float cx = 19.0f, cz = 10.0f, rx = 5.4f, rz = 5.6f;
+    float ldx = x - cx;
+    float ldz = z - cz;
+    float lang = atan2f(ldz, ldx);
+    float lm = 1.0f + 0.06f * sinf(lang * 2.0f + 0.4f) + 0.04f * cosf(lang * 3.0f - 0.5f);
+    float erx = rx * lm + 0.34f;
+    float erz = rz * lm + 0.34f;
+    float lu = hypotf(ldx / erx, ldz / erz);
+    if (lu < 1.0f) {
+        if (is_on_cave_dock(prevX, prevZ)) {
+            if (x < CDOCK_MIN_X + 0.08f) x = CDOCK_MIN_X + 0.08f;
+            if (x > CDOCK_MAX_X)         x = CDOCK_MAX_X;
+            if (z < CDOCK_MIN_Z + 0.10f) z = CDOCK_MIN_Z + 0.10f;
+            if (z > CDOCK_MAX_Z - 0.10f) z = CDOCK_MAX_Z - 0.10f;
+            outX = x;
+            outZ = z;
+            return;
+        }
+        if (lu < 0.001f) {
+            x = cx + erx;
+            z = cz;
+        } else {
+            x = cx + ldx / lu;
+            z = cz + ldz / lu;
+        }
+    }
+
+    // 3. Capsule-union S-path clamping across all 28 spine segments
+    float bestSigned = 1e9f;
+    float bestQx = 30.8f, bestQz = -20.0f, bestR = 3.5f;
+    for (int i = 0; i < NUM_CAVE_NODES - 1; i++) {
+        const CavePathNode& a = CAVE_S_PATH[i];
+        const CavePathNode& b = CAVE_S_PATH[i + 1];
+        float sdx = b.x - a.x;
+        float sdz = b.z - a.z;
+        float lenSq = sdx * sdx + sdz * sdz;
+        float t = 0.0f;
+        if (lenSq > 1e-6f) {
+            t = ((x - a.x) * sdx + (z - a.z) * sdz) / lenSq;
+            if (t < 0.0f) t = 0.0f;
+            else if (t > 1.0f) t = 1.0f;
+        }
+        float qx = a.x + sdx * t;
+        float qz = a.z + sdz * t;
+        float r  = a.r + (b.r - a.r) * t;
+        float signedD = hypotf(x - qx, z - qz) - r;
+        if (signedD < bestSigned) {
+            bestSigned = signedD;
+            bestQx = qx;
+            bestQz = qz;
+            bestR = r;
+        }
+    }
+    if (bestSigned > 0.0f) {
+        float dx = x - bestQx;
+        float dz = z - bestQz;
+        float dist = hypotf(dx, dz);
+        if (dist < 1e-5f) {
+            x = bestQx;
+            z = bestQz;
+        } else {
+            float clampedR = bestR - 0.04f;
+            if (clampedR < 0.1f) clampedR = 0.1f;
+            x = bestQx + (dx / dist) * clampedR;
+            z = bestQz + (dz / dist) * clampedR;
+        }
+    }
+
+    outX = x;
+    outZ = z;
+}
+
+// 1-to-1 cross-platform collision resolver matching public/chat/world.js clampToRoom("aurora_lake")
+static void clamp_aurora_pos(float tx, float tz, float prevX, float prevZ, float& outX, float& outZ) {
+    float x = tx;
+    float z = tz;
+    if (x < -11.4f) x = -11.4f;
+    if (x >  11.4f) x =  11.4f;
+    if (z <  -8.3f) z =  -8.3f;
+    if (z >   8.3f) z =   8.3f;
+
+    const float cx = -1.8f, cz = 0.0f, rx = 5.15f, rz = 4.15f;
+    float dx = x - cx;
+    float dz = z - cz;
+    float ang = atan2f(dz, dx);
+    float m = 1.0f + 0.08f * sinf(ang * 2.0f + 0.5f) + 0.05f * cosf(ang * 3.0f);
+    float erx = rx * m + 0.30f;
+    float erz = rz * m + 0.30f;
+    float u = hypotf(dx / erx, dz / erz);
+    if (u < 1.0f) {
+        if (is_on_aurora_dock(x, z)) {
+            // Walkable Aurora Timber Fishing Dock
+        } else if (is_on_aurora_dock(prevX, prevZ)) {
+            if (x < ADOCK_MIN_X + 0.06f) x = ADOCK_MIN_X + 0.06f;
+            if (x > ADOCK_MAX_X)         x = ADOCK_MAX_X;
+            if (z < ADOCK_MIN_Z + 0.08f) z = ADOCK_MIN_Z + 0.08f;
+            if (z > ADOCK_MAX_Z - 0.08f) z = ADOCK_MAX_Z - 0.08f;
+        } else if (u < 0.001f) {
+            x = cx + erx;
+            z = cz;
+        } else {
+            x = cx + dx / u;
+            z = cz + dz / u;
+        }
+    }
+
+    if (x < -11.4f) x = -11.4f;
+    if (x >  11.4f) x =  11.4f;
+    if (z <  -8.3f) z =  -8.3f;
+    if (z >   8.3f) z =   8.3f;
+    outX = x;
+    outZ = z;
+}
+
+// 1-to-1 cross-platform collision resolver matching public/chat/world.js clampToRoom("general")
+static void clamp_plaza_pos(float tx, float tz, float prevX, float prevZ, float& outX, float& outZ) {
+    float x = tx;
+    float z = tz;
+    if (x < -13.4f) x = -13.4f;
+    if (x >  13.4f) x =  13.4f;
+    if (z <  -9.3f) z =  -9.3f;
+    if (z >   9.3f) z =   9.3f;
+
+    // 1. Central Fountain basin (r = 2.75m, smooth radial push)
+    float fDist = hypotf(x, z);
+    if (fDist < 2.75f) {
+        float ang = (fDist > 0.01f) ? atan2f(z, x) : 1.5707963f;
+        x = cosf(ang) * 2.75f;
+        z = sinf(ang) * 2.75f;
+    }
+
+    // 2. Recessed organic round lakes (NW Lagoon & East Crystal Cove) + NW Timber Pier
+    bool wasOnPier = is_on_pier(prevX, prevZ);
+    for (int i = 0; i < 2; i++) {
+        float cx = (i == 0) ? -10.4f : 10.6f;
+        float cz = (i == 0) ?  -6.0f :  1.5f;
+        float rx = (i == 0) ?  2.85f : 2.15f;
+        float rz = (i == 0) ?  2.28f : 2.00f;
+
+        float dx = x - cx;
+        float dz = z - cz;
+        float ang = atan2f(dz, dx);
+        float m = (i == 0)
+            ? (1.0f + 0.11f * sinf(ang * 2.0f + 0.4f) + 0.06f * cosf(ang * 3.0f - 0.8f))
+            : (1.0f + 0.10f * cosf(ang * 2.0f + 0.3f) + 0.06f * sinf(ang * 3.0f));
+        float erx = rx * m + 0.30f;
+        float erz = rz * m + 0.30f;
+        float u = hypotf(dx / erx, dz / erz);
+        if (u < 1.0f) {
+            if (i == 0) {
+                if (is_on_pier(x, z)) continue;
+                if (wasOnPier) {
+                    float lx, lz;
+                    to_pier_local(x, z, lx, lz);
+                    float maxLx = PIER_HALF_X - 0.08f;
+                    float maxLz = PIER_HALF_Z - 0.10f;
+                    if (lx < -maxLx) lx = -maxLx;
+                    if (lx >  maxLx) lx =  maxLx;
+                    if (lz < -maxLz) lz = -maxLz;
+                    if (lz >  maxLz) lz =  maxLz;
+                    from_pier_local(lx, lz, x, z);
+                    continue;
+                }
+            }
+            if (u < 0.001f) {
+                x = cx + erx;
+                z = cz;
+            } else {
+                x = cx + dx / u;
+                z = cz + dz / u;
+            }
+        }
+    }
+
+    // 3. Garrick's hot Blacksmith Forge Hearth (x < -11.2, |z - 2.8| < 1.3)
+    if (x < -11.2f && fabsf(z - 2.8f) < 1.3f) {
+        if (prevX >= -11.2f) {
+            x = -11.2f;
+        } else if (fabsf(prevZ - 2.8f) >= 1.3f) {
+            z = 2.8f + (prevZ >= 2.8f ? 1.3f : -1.3f);
+        } else {
+            float pushEast = -11.2f - x;
+            float pushSide = 1.3f - fabsf(z - 2.8f);
+            if (pushEast <= pushSide) x = -11.2f;
+            else z = 2.8f + (z >= 2.8f ? 1.3f : -1.3f);
+        }
+    }
+
+    if (x < -13.4f) x = -13.4f;
+    if (x >  13.4f) x =  13.4f;
+    if (z <  -9.3f) z =  -9.3f;
+    if (z >   9.3f) z =   9.3f;
+    outX = x;
+    outZ = z;
+}
+
+static void clamp_active_zone_pos(float tx, float tz, float prevX, float prevZ, float& outX, float& outZ) {
+    if (g_zone == ZONE_MEADOW) {
+        clamp_meadow_pos(tx, tz, outX, outZ);
+    } else if (g_zone == ZONE_CAVE) {
+        clamp_cave_pos(tx, tz, prevX, prevZ, outX, outZ);
+    } else if (g_zone == ZONE_AURORA) {
+        clamp_aurora_pos(tx, tz, prevX, prevZ, outX, outZ);
+    } else {
+        clamp_plaza_pos(tx, tz, prevX, prevZ, outX, outZ);
+    }
 }
 
 static s16 yaw_from_vec(float dx, float dz) {
@@ -602,9 +1123,10 @@ static inline s16 step_angle_15(s16 cur, s16 target, int shift) {
 }
 
 static void send_self_move(bool isFinal) {
+    if (g_zoneTransitionPending) return;
     int x100 = (int)lroundf(g_selfX * 100.0f);
     int z100 = (int)lroundf(g_selfZ * 100.0f);
-    net_send_line("WMOVE|%d|%d|%d", x100, z100, isFinal ? 1 : 0);
+    net_send_line("WMOVE|%d|%d|%d|%d", x100, z100, isFinal ? 1 : 0, g_zone);
 }
 
 static void update_camera_basis() {
@@ -667,39 +1189,91 @@ static void draw_nametag(PrintConsole* con, int sx, int sy, const char* text, u8
     }
 }
 
-static void upload_all_3d_textures() {
-    // 1. Unique prop textures (mapped to their matching palette from PLAZA_DRAWS)
-    int numPropTex = (int)(sizeof(PLAZA_PROP_TEXS) / sizeof(PLAZA_PROP_TEXS[0]));
-    int numDraws = (int)(sizeof(PLAZA_DRAWS) / sizeof(PLAZA_DRAWS[0]));
-    int texToPal[16];
-    u8 texToWrap[16];
-    for (int i = 0; i < numPropTex; i++) { texToPal[i] = 0; texToWrap[i] = 3; }
-    for (int i = 0; i < numDraws; i++) {
-        u16 tid = PLAZA_DRAWS[i].texId;
-        if (tid < 16) {
-            texToPal[tid] = PLAZA_DRAWS[i].palId;
-            texToWrap[tid] = PLAZA_DRAWS[i].wrapBits;
-        }
+static void rebuild_ground_grid_for_zone() {
+    float hw = 14.2f, hd = 10.2f;
+    int sub = 4;
+    if (g_zone == ZONE_CAVE) {
+        hw = 40.0f;
+        hd = 30.0f;
+        sub = 8; // 8x8 subdivided grid across 80x60 cavern (all v16 coords in [-6.75, +6.75])
+    } else if (g_zone == ZONE_AURORA || g_zone == ZONE_MEADOW) {
+        hw = 12.0f;
+        hd = 9.0f;
+        sub = 4;
     }
-    glGenTextures(numPropTex, g_propTexIds);
-    for (int i = 0; i < numPropTex; i++) {
-        const PlazaTexDef& td = PLAZA_PROP_TEXS[i];
-        const PlazaPalDef& pd = PLAZA_PROP_PALS[texToPal[i]];
-        int param = TEXGEN_OFF | wrap_bits_to_gl(texToWrap[i]);
-        if (td.c0) param |= GL_TEXTURE_COLOR0_TRANSPARENT;
-        glBindTexture(0, g_propTexIds[i]);
-        glTexImage2D(0, 0, nitro_fmt_to_gl(td.fmt), size_to_gl_enum(td.w), size_to_gl_enum(td.h), 0, param,
-                     PLAZA_PROP_TEX_BLOB + td.offset);
-        glColorTableEXT(0, 0, pd.count, 0, 0, PLAZA_PROP_PAL_BLOB + pd.offset);
+    g_groundSub = sub;
+    for (int i = 0; i <= sub; i++) {
+        float fx = (-hw + (2.0f * hw * i) / sub) * M2U;
+        float fz = (-hd + (2.0f * hd * i) / sub) * M2U;
+        g_groundVx[i] = floattov16(fx / 8.0f);
+        g_groundVz[i] = floattov16(fz / 8.0f);
+        int uv = (i == sub) ? 255 : (i * (256 / sub));
+        g_groundU[i] = inttot16(uv);
+        g_groundV[i] = inttot16(uv);
+    }
+}
+
+static void apply_zone_graphics() {
+    if (!g_inited) return;
+    // Swap single 64KB 256x256 ground texture slot in VRAM_D between all 4 zones
+    int texIdx = TEX_PLAZA_GROUND;
+    if (g_zone == ZONE_MEADOW) texIdx = TEX_MEADOW_GROUND;
+    else if (g_zone == ZONE_CAVE) texIdx = TEX_CAVE_GROUND;
+    else if (g_zone == ZONE_AURORA) texIdx = TEX_AURORA_GROUND;
+
+    const PlazaTerrainDef& gt = PLAZA_TERRAINS[texIdx];
+    int param = TEXGEN_OFF | (gt.c0 ? GL_TEXTURE_COLOR0_TRANSPARENT : 0);
+    glBindTexture(0, g_groundTexId);
+    glTexImage2D(0, 0, nitro_fmt_to_gl(gt.fmt), size_to_gl_enum(gt.w), size_to_gl_enum(gt.h), 0, param,
+                 PLAZA_TER_TEX_BLOB + gt.texOffset);
+    glColorTableEXT(0, 0, gt.palCount, 0, 0, PLAZA_TER_PAL_BLOB + gt.palOffset);
+
+    if (g_zone == ZONE_MEADOW) {
+        glClearColor(19, 26, 30, 31); // Sunlit sky blue (#9bd6f0) matching Blossom Meadow
+        glLight(0, RGB15(31, 29, 25), floattov10(-0.35f), floattov10(-0.82f), floattov10(-0.45f));
+        glLight(1, RGB15(24, 23, 21), floattov10(0.30f),  floattov10(-0.60f), floattov10(0.74f));
+        rebuild_face_texture(1, FLORA_NPC.avatar);
+    } else if (g_zone == ZONE_CAVE) {
+        glClearColor(1, 0, 2, 31); // Subterranean indigo-black cave sky (#05030d)
+        glLight(0, RGB15(21, 20, 29), floattov10(-0.35f), floattov10(-0.82f), floattov10(-0.45f));
+        glLight(1, RGB15(13, 12, 20), floattov10(0.30f),  floattov10(-0.60f), floattov10(0.74f));
+        rebuild_face_texture(1, VAEL_NPC.avatar);
+    } else if (g_zone == ZONE_AURORA) {
+        glClearColor(1, 4, 7, 31); // Arctic midnight-teal aurora sky
+        glLight(0, RGB15(26, 29, 30), floattov10(-0.35f), floattov10(-0.82f), floattov10(-0.45f));
+        glLight(1, RGB15(13, 18, 21), floattov10(0.30f),  floattov10(-0.60f), floattov10(0.74f));
+        rebuild_face_texture(1, MOCHI_NPC.avatar);
+    } else {
+        glClearColor(3, 3, 7, 31); // Deep twilight indigo sky (#181838)
+        glLight(0, RGB15(30, 30, 28), floattov10(-0.35f), floattov10(-0.82f), floattov10(-0.45f));
+        glLight(1, RGB15(15, 16, 19), floattov10(0.30f),  floattov10(-0.60f), floattov10(0.74f));
+        rebuild_face_texture(1, PLAZA_NPCS[0].avatar);
+    }
+    rebuild_ground_grid_for_zone();
+}
+
+static void upload_all_3d_textures() {
+    // 1. Single shared 256x256 8bpp ground texture (64KB in VRAM_D; swapped per zone)
+    glGenTextures(1, &g_groundTexId);
+    {
+        const PlazaTerrainDef& gt = PLAZA_TERRAINS[TEX_PLAZA_GROUND];
+        int param = TEXGEN_OFF | (gt.c0 ? GL_TEXTURE_COLOR0_TRANSPARENT : 0);
+        glBindTexture(0, g_groundTexId);
+        glTexImage2D(0, 0, nitro_fmt_to_gl(gt.fmt), size_to_gl_enum(gt.w), size_to_gl_enum(gt.h), 0, param,
+                     PLAZA_TER_TEX_BLOB + gt.texOffset);
+        glColorTableEXT(0, 0, gt.palCount, 0, 0, PLAZA_TER_PAL_BLOB + gt.palOffset);
     }
 
-    // 2. Terrain textures
-    glGenTextures(TEX_TERRAIN_COUNT, g_terTexIds);
-    for (int i = 0; i < TEX_TERRAIN_COUNT; i++) {
-        const PlazaTerrainDef& t = PLAZA_TERRAINS[i];
+    // 2. Permanent 32x32 4bpp repeating water & pier textures (2,048 B in VRAM_D)
+    static const int SMALL_TEX_IDS[4] = {
+        TEX_WATER_LAGOON, TEX_WATER_COVE, TEX_WATER_AURORA, TEX_PIER_WOOD
+    };
+    glGenTextures(4, g_smallTexIds);
+    for (int i = 0; i < 4; i++) {
+        const PlazaTerrainDef& t = PLAZA_TERRAINS[SMALL_TEX_IDS[i]];
         int param = TEXGEN_OFF | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T;
         if (t.c0) param |= GL_TEXTURE_COLOR0_TRANSPARENT;
-        glBindTexture(0, g_terTexIds[i]);
+        glBindTexture(0, g_smallTexIds[i]);
         glTexImage2D(0, 0, nitro_fmt_to_gl(t.fmt), size_to_gl_enum(t.w), size_to_gl_enum(t.h), 0, param,
                      PLAZA_TER_TEX_BLOB + t.texOffset);
         glColorTableEXT(0, 0, t.palCount, 0, 0, PLAZA_TER_PAL_BLOB + t.palOffset);
@@ -709,61 +1283,77 @@ static void upload_all_3d_textures() {
     glGenTextures(MAX_CHARS, g_charFaceTexIds);
 }
 
-static int classify_ground_cell(int gx, int gz, float xm, float zm) {
-    float dlx = (xm + 10.4f) / 2.95f;
-    float dlz = (zm + 6.0f) / 2.35f;
-    if (dlx * dlx + dlz * dlz < 1.0f) return TEX_WATER;
-    float dcx = (xm - 10.6f) / 2.25f;
-    float dcz = (zm - 1.5f) / 2.10f;
-    if (dcx * dcx + dcz * dcz < 1.0f) return TEX_WATER;
-
-    if (fabsf(xm) <= 3.1f && fabsf(zm) <= 2.8f) return TEX_FLAGSTONE;
-    if (fabsf(xm) <= 3.8f && fabsf(zm) <= 3.5f) return TEX_CURB;
-
-    if (fabsf(xm) <= 1.25f && fabsf(zm) <= 8.8f) return TEX_BRICK;
-    if (fabsf(zm - 2.2f) <= 1.05f && xm >= -10.0f && xm <= 8.5f) return TEX_BRICK;
-    if (xm >= 2.4f && xm <= 10.4f && fabsf(zm - (-0.60f * xm + 0.2f)) <= 1.2f) return TEX_BRICK;
-    if (xm <= -2.4f && xm >= -8.8f && fabsf(zm - (0.55f * xm - 0.3f)) <= 1.15f) return TEX_BRICK;
-    if (fabsf(zm - 5.8f) <= 1.05f && fabsf(xm) >= 1.2f && fabsf(xm) <= 10.2f) return TEX_BRICK;
-
-    if ((((gx * 7 + gz * 13) & 15) == 3) && fabsf(xm) < 11.5f && fabsf(zm) < 7.8f) return TEX_FLOWER;
-    return TEX_GRASS;
-}
-
 static void init_scene_caches() {
-    for (int ix = 0; ix <= GRID_NX; ix++) {
-        float x = (GRID_GX_MIN + ix - 0.5f) * 1.8f;
-        g_gridVx[ix] = floattov16(x / 8.0f);
-    }
-    for (int iz = 0; iz <= GRID_NZ; iz++) {
-        float z = (GRID_GZ_MIN + iz - 0.5f) * 1.8f;
-        g_gridVz[iz] = floattov16(z / 8.0f);
-    }
-    for (int iz = 0; iz < GRID_NZ; iz++) {
-        int gz = GRID_GZ_MIN + iz;
-        float cz = gz * 1.8f;
-        g_gridCzF32[iz] = floattof32(cz);
-        float zm = cz / M2U;
-        for (int ix = 0; ix < GRID_NX; ix++) {
-            int gx = GRID_GX_MIN + ix;
-            float cx = gx * 1.8f;
-            if (iz == 0) g_gridCxF32[ix] = floattof32(cx);
-            g_groundSurf[iz][ix] = (u8)classify_ground_cell(gx, gz, cx / M2U, zm);
+    rebuild_ground_grid_for_zone();
+
+    // Precompute 24-segment organic round lake fans & basin walls (scaled / 8) for all 4 lakes
+    for (int l = 0; l < 4; l++) {
+        const PlazaLakeContour& src = PLAZA_LAKE_CONTOURS[l];
+        CachedLake& dst = g_cachedLakes[l];
+        dst.cx = floattov16((src.cx * M2U) / 8.0f);
+        dst.cz = floattov16((src.cz * M2U) / 8.0f);
+        dst.cu = inttot16(16);
+        dst.cv = inttot16(16);
+        float uvScale = (l >= 2) ? 5.2f : 7.5f;
+        for (int i = 0; i < PLAZA_LAKE_SEGS; i++) {
+            float dx = src.px[i] - src.cx;
+            float dz = src.pz[i] - src.cz;
+            dst.px[i] = floattov16((src.px[i] * M2U) / 8.0f);
+            dst.pz[i] = floattov16((src.pz[i] * M2U) / 8.0f);
+            dst.pu[i] = inttot16((int)lroundf(16.0f + dx * uvScale));
+            dst.pv[i] = inttot16((int)lroundf(16.0f + dz * uvScale));
         }
     }
-    for (int i = 0; i < NUM_PROPS; i++) {
-        const PropInstance& inst = PLAZA_PROPS[i];
-        CachedProp& cp = g_cachedProps[i];
-        cp.propId = inst.propId;
-        cp.x3f = floattof32(inst.xm * M2U);
-        cp.y3f = floattof32(inst.y);
-        cp.yShadow3f = floattof32(inst.y + 0.06f);
-        cp.z3f = floattof32(inst.zm * M2U);
-        cp.sf = (s32)((s64)PLAZA_MODELS[inst.propId].scaleF32 * floattof32(inst.scale) >> 12);
+
+    // Precompute fixed-point landmark transforms (landmarks compiled with inv_scale = 1/4)
+    g_lmBaseScaleF = floattof32(4.0f * M2U);
+    for (int i = 0; i < NUM_LM_INSTS; i++) {
+        const LandmarkInstance& inst = PLAZA_LM_INSTS[i];
+        CachedLm& cl = g_cachedLms[i];
+        cl.lmId = inst.lmId;
+        cl.rotY = inst.rotY;
+        cl.x3f = floattof32(inst.xm * M2U);
+        cl.y3f = floattof32(inst.y * M2U);
+        cl.z3f = floattof32(inst.zm * M2U);
+        cl.sf  = floattof32(4.0f * M2U * inst.scale);
     }
-    g_pierXF32 = floattof32(-8.55f * M2U);
-    g_pierZF32 = floattof32(-5.0f * M2U);
-    g_pierFrontZF32 = floattof32(-5.0f * M2U + 1.15f);
+    for (int i = 0; i < NUM_AURORA_LM_INSTS; i++) {
+        const LandmarkInstance& inst = AURORA_LM_INSTS[i];
+        CachedLm& cl = g_cachedAuroraLms[i];
+        cl.lmId = inst.lmId;
+        cl.rotY = inst.rotY;
+        cl.x3f = floattof32(inst.xm * M2U);
+        cl.y3f = floattof32(inst.y * M2U);
+        cl.z3f = floattof32(inst.zm * M2U);
+        cl.sf  = floattof32(4.0f * M2U * inst.scale);
+    }
+    for (int i = 0; i < NUM_CAVE_LM_INSTS; i++) {
+        const LandmarkInstance& inst = CAVE_LM_INSTS[i];
+        CachedLm& cl = g_cachedCaveLms[i];
+        cl.lmId = inst.lmId;
+        cl.rotY = inst.rotY;
+        cl.x3f = floattof32(inst.xm * M2U);
+        cl.y3f = floattof32(inst.y * M2U);
+        cl.z3f = floattof32(inst.zm * M2U);
+        cl.sf  = floattof32(4.0f * M2U * inst.scale);
+    }
+    for (int i = 0; i < NUM_MEADOW_LM_INSTS; i++) {
+        const LandmarkInstance& inst = MEADOW_LM_INSTS[i];
+        CachedLm& cl = g_cachedMeadowLms[i];
+        cl.lmId = inst.lmId;
+        cl.rotY = inst.rotY;
+        cl.x3f = floattof32(inst.xm * M2U);
+        cl.y3f = floattof32(inst.y * M2U);
+        cl.z3f = floattof32(inst.zm * M2U);
+        cl.sf  = floattof32(4.0f * M2U * inst.scale);
+    }
+
+    g_pierXF32 = floattof32(PIER_X * M2U);
+    g_pierZF32 = floattof32(PIER_Z * M2U);
+    g_adockXF32 = floattof32(ADOCK_CX * M2U);
+    g_adockZF32 = floattof32(ADOCK_CZ * M2U);
+    g_cdockXF32 = floattof32(CDOCK_CX * M2U);
+    g_cdockZF32 = floattof32(CDOCK_CZ * M2U);
 }
 
 void world_init() {
@@ -776,7 +1366,7 @@ void world_init() {
     glEnable(GL_ANTIALIAS);
     glEnable(GL_BLEND);
 
-    glClearColor(10, 19, 9, 31);
+    glClearColor(3, 3, 7, 31); // Deep twilight indigo sky (#181838) matching hreniuc.net Plaza
     glClearPolyID(63);
     glClearDepth(0x7FFF);
     glViewport(0, 0, 255, 191);
@@ -827,6 +1417,29 @@ bool world_is_active() {
     return g_active;
 }
 
+void world_set_zone(int zoneId) {
+    int nextZone = ZONE_PLAZA;
+    if (zoneId == ZONE_MEADOW) nextZone = ZONE_MEADOW;
+    else if (zoneId == ZONE_CAVE) nextZone = ZONE_CAVE;
+    else if (zoneId == ZONE_AURORA) nextZone = ZONE_AURORA;
+
+    bool changed = (nextZone != g_zone);
+    g_zone = nextZone;
+    g_zoneCooldown = 90;
+    g_zoneTransitionPending = false;
+    if (changed) {
+        g_selfFishing = false;
+        g_selfSpawnedOnce = false;
+        g_wasMoving = false;
+        world_clear_players();
+        apply_zone_graphics();
+    }
+}
+
+void world_set_veins_mask(u8 readyMask) {
+    g_veinsReadyMask = readyMask & 0x07u;
+}
+
 void world_clear_players() {
     for (int i = 0; i < MAX_REMOTES; i++) {
         g_remotes[i].active = false;
@@ -835,19 +1448,17 @@ void world_clear_players() {
     }
 }
 
-void world_set_self(int x100, int z100) {
-    if (g_selfSpawnedOnce && g_selfIdleFrames < 20) return;
+void world_set_self(int x100, int z100, bool force) {
+    if (force) g_zoneTransitionPending = false;
+    if (!force && g_selfSpawnedOnce && g_selfIdleFrames < 20) return;
     float nx = x100 / 100.0f;
     float nz = z100 / 100.0f;
-    if (can_stand_at(nx, nz)) {
-        g_selfX = nx;
-        g_selfZ = nz;
-        if (!g_selfSpawnedOnce) {
-            g_camX = g_selfX * M2U;
-            g_camZ = g_selfZ * M2U;
-        }
-        g_selfSpawnedOnce = true;
+    clamp_active_zone_pos(nx, nz, nx, nz, g_selfX, g_selfZ);
+    if (!g_selfSpawnedOnce || force) {
+        g_camX = g_selfX * M2U;
+        g_camZ = g_selfZ * M2U;
     }
+    g_selfSpawnedOnce = true;
 }
 
 static int find_remote(const char* user) {
@@ -920,33 +1531,122 @@ void world_set_avatar(const char* targetUser, const AvatarConfig& cfg) {
     }
 }
 
+void world_set_fishing(bool active, int yaw1000) {
+    g_selfFishing = active;
+    if (active && yaw1000 != 0) {
+        g_selfTargetYaw = (s16)((int)lroundf((yaw1000 / 1000.0f) * (16384.0f / 3.14159265f)) & 0x7FFF);
+    }
+}
+
 static void interact_nearest() {
-    float bestDist = 2.8f;
     const char* msg = NULL;
+    const char* actKey = NULL;
     u8 col = 6;
 
-    for (int i = 0; i < NUM_NPCS; i++) {
-        float dist = hypotf(g_selfX - PLAZA_NPCS[i].x, g_selfZ - PLAZA_NPCS[i].z);
-        if (dist < bestDist) {
-            bestDist = dist;
-            msg = PLAZA_NPCS[i].dialogue;
-            col = PLAZA_NPCS[i].color;
+    if (g_zone == ZONE_MEADOW) {
+        if (hypotf(g_selfX - FLORA_NPC.x, g_selfZ - FLORA_NPC.z) < 3.4f) {
+            msg = FLORA_NPC.dialogue;
+            actKey = FLORA_NPC.name;
+            col = FLORA_NPC.color;
+        } else if (fabsf(g_selfX) <= 2.2f && g_selfZ <= -6.8f) {
+            msg = "North Fog: Return to Plaza";
+            col = 6;
+        } else if (fabsf(g_selfX) <= 2.2f && g_selfZ >= 6.8f) {
+            msg = "South Gate: Maplewood (Soon)";
+            col = 3;
         }
-    }
-    if (!msg) {
-        if (hypotf(g_selfX, g_selfZ + 8.1f) < 2.6f) { msg = "North Gate: Room Portal"; col = 5; }
-        else if (is_on_pier(g_selfX, g_selfZ)) { msg = "NW Pier: Tap Fish to cast"; col = 6; }
-        else if (hypotf(g_selfX, g_selfZ) < 3.0f) { msg = "Hreniuc Plaza Fountain"; col = 4; }
+    } else if (g_zone == ZONE_CAVE) {
+        // 1. Check the 3 harvestable Iron Ore Veins (exact server.js radius <= 4.2m; prompt at 3.8m)
+        float bestVeinDist = 3.8f;
+        for (int i = 0; i < NUM_IRON_VEINS; i++) {
+            float d = hypotf(g_selfX - IRON_VEINS[i].x, g_selfZ - IRON_VEINS[i].z);
+            if (d < bestVeinDist) {
+                bestVeinDist = d;
+                bool ready = (g_veinsReadyMask & (1u << i)) != 0;
+                msg = ready ? "Mining Iron Vein..." : "Iron Vein depleted (60m cd)";
+                actKey = IRON_VEINS[i].id;
+                col = ready ? 2 : 3;
+            }
+        }
+        // 2. Check Vael lakeside NPC / dock / portals
+        if (!msg) {
+            if (hypotf(g_selfX - VAEL_NPC.x, g_selfZ - VAEL_NPC.z) < 3.6f) {
+                msg = VAEL_NPC.dialogue;
+                actKey = VAEL_NPC.name;
+                col = VAEL_NPC.color;
+            } else if (is_on_cave_dock(g_selfX, g_selfZ)) {
+                msg = "Crystal Dock: Cast Rod to fish!";
+                col = 6;
+            } else if (g_selfX >= 32.0f && fabsf(g_selfZ + 20.0f) <= 3.0f) {
+                msg = "East Fog: Walk east to Aurora";
+                col = 6;
+            } else if (g_selfX <= -30.5f && fabsf(g_selfZ - 20.0f) <= 3.2f) {
+                msg = "Crystal Sanctum Arch (Sealed)";
+                col = 5;
+            }
+        }
+    } else if (g_zone == ZONE_AURORA) {
+        // 1. Check Mochi at (7.45, -6.15) within 3.2m
+        if (hypotf(g_selfX - MOCHI_NPC.x, g_selfZ - MOCHI_NPC.z) < 3.2f) {
+            msg = MOCHI_NPC.dialogue;
+            actKey = MOCHI_NPC.name;
+            col = MOCHI_NPC.color;
+        } else if (g_selfX <= -8.6f && fabsf(g_selfZ) <= 2.2f) {
+            msg = "West Cave: Walk west to Cave";
+            col = 5;
+        } else if (g_selfX >= 9.6f && fabsf(g_selfZ) <= 2.2f) {
+            msg = "East Fog: Walk east to Plaza";
+            col = 6;
+        } else if (is_on_aurora_dock(g_selfX, g_selfZ)) {
+            msg = "Aurora Dock: Cast Rod (+15%!)";
+            col = 6;
+        }
+    } else {
+        float bestDist = 3.4f;
+        // 1. Check Quantum Engine at (4.8, -6.2) within exact web radius 3.4m
+        float qeDist = hypotf(g_selfX - QE_X, g_selfZ - QE_Z);
+        if (qeDist < QE_INTERACT_RADIUS && qeDist < bestDist) {
+            bestDist = qeDist;
+            msg = "Quantum Engine: Merge Eggs!";
+            actKey = "quantum_engine";
+            col = 5;
+        }
+
+        // 2. Check Plaza NPCs (within 2.9m)
+        for (int i = 0; i < NUM_NPCS; i++) {
+            float dist = hypotf(g_selfX - PLAZA_NPCS[i].x, g_selfZ - PLAZA_NPCS[i].z);
+            if (dist < 2.9f && dist < bestDist) {
+                bestDist = dist;
+                msg = PLAZA_NPCS[i].dialogue;
+                actKey = PLAZA_NPCS[i].name;
+                col = PLAZA_NPCS[i].color;
+            }
+        }
+        if (!msg) {
+            if (g_selfX <= -11.5f && fabsf(g_selfZ + 2.85f) <= 2.0f) { msg = "West Fog: Aurora Lake (Lv20)"; col = 6; }
+            else if (fabsf(g_selfX) <= 2.2f && g_selfZ >= 7.2f) { msg = "South Fog: Blossom Meadow (Lv5)"; col = 5; }
+            else if (hypotf(g_selfX, g_selfZ + 7.6f) < 2.8f) { msg = "North Gate: Home Portal"; col = 5; }
+            else if (is_on_pier(g_selfX, g_selfZ)) { msg = "NW Pier: Use Rod to fish!"; col = 6; }
+            else if (hypotf(g_selfX, g_selfZ) < 3.4f) { msg = "Hreniuc Plaza Fountain"; col = 4; }
+        }
     }
     if (msg) {
         sfx_play("CLICK");
         sdui_set_status_line(msg, col);
+        if (actKey) {
+            net_send_line("WACT|%s", actKey);
+        }
     }
 }
 
 void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* topCon) {
     (void)bg2Id;
     if (!g_active) return;
+
+    if (g_zoneCooldown > 0) {
+        g_zoneCooldown--;
+        if (g_zoneCooldown == 0) g_zoneTransitionPending = false;
+    }
 
     float speed = (keysHeldMask & KEY_B) ? 0.125f : 0.075f;
     float dx = 0.0f, dz = 0.0f;
@@ -962,13 +1662,50 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
 
     g_selfMoving = (dx != 0.0f || dz != 0.0f);
     if (g_selfMoving) {
+        bool cancelFish = g_selfFishing;
+        if (g_selfFishing) g_selfFishing = false;
+
         g_selfIdleFrames = 0;
         g_selfTargetYaw = yaw_from_vec(dx, dz);
-        if (can_stand_at(g_selfX + dx, g_selfZ)) g_selfX += dx;
-        if (can_stand_at(g_selfX, g_selfZ + dz)) g_selfZ += dz;
+        clamp_active_zone_pos(g_selfX + dx, g_selfZ + dz, g_selfX, g_selfZ, g_selfX, g_selfZ);
+
+        // Exact web walk-through Fog Trail triggers (world.js + crystal_cave.js)
+        if (g_zoneCooldown == 0 && !g_zoneTransitionPending) {
+            if (g_zone == ZONE_PLAZA && g_selfX <= -12.65f && fabsf(g_selfZ + 2.85f) <= 1.45f) {
+                g_zoneCooldown = 90;
+                g_zoneTransitionPending = true;
+                sfx_play("CLICK");
+                net_send_line("WZONE|aurora_lake|960|0");
+            } else if (g_zone == ZONE_AURORA && g_selfX >= 10.65f && fabsf(g_selfZ) <= 1.55f) {
+                g_zoneCooldown = 90;
+                g_zoneTransitionPending = true;
+                sfx_play("CLICK");
+                net_send_line("WZONE|general|-1140|-285");
+            } else if (g_zone == ZONE_AURORA && g_selfX <= -9.85f && fabsf(g_selfZ) <= 1.55f) {
+                g_zoneCooldown = 90;
+                g_zoneTransitionPending = true;
+                sfx_play("CLICK");
+                net_send_line("WZONE|crystal_cave|3280|-2000");
+            } else if (g_zone == ZONE_CAVE && g_selfX >= 33.8f && fabsf(g_selfZ + 20.0f) <= 2.5f) {
+                g_zoneCooldown = 90;
+                g_zoneTransitionPending = true;
+                sfx_play("CLICK");
+                net_send_line("WZONE|aurora_lake|-950|0");
+            } else if (g_zone == ZONE_PLAZA && fabsf(g_selfX) <= 1.65f && g_selfZ >= 8.55f) {
+                g_zoneCooldown = 90;
+                g_zoneTransitionPending = true;
+                sfx_play("CLICK");
+                net_send_line("WZONE|blossom_meadow|0|-680");
+            } else if (g_zone == ZONE_MEADOW && fabsf(g_selfX) <= 1.65f && g_selfZ <= -7.65f) {
+                g_zoneCooldown = 90;
+                g_zoneTransitionPending = true;
+                sfx_play("CLICK");
+                net_send_line("WZONE|general|0|760");
+            }
+        }
 
         g_selfWalkPhase = (u16)(g_selfWalkPhase + ((keysHeldMask & KEY_B) ? 1450 : 1050));
-        if (++g_moveSendTimer >= 7) {
+        if (cancelFish || ++g_moveSendTimer >= 7) {
             g_moveSendTimer = 0;
             send_self_move(false);
         }
@@ -988,11 +1725,28 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
     }
 
     // Smooth NPC gaze toward player when close
-    for (int i = 0; i < NUM_NPCS; i++) {
-        float ndx = g_selfX - PLAZA_NPCS[i].x;
-        float ndz = g_selfZ - PLAZA_NPCS[i].z;
-        s16 target = (hypotf(ndx, ndz) < 3.4f) ? yaw_from_vec(ndx, ndz) : PLAZA_NPCS[i].defaultYaw;
-        g_npcYaw[i] = step_angle_15(g_npcYaw[i], target, 3);
+    if (g_zone == ZONE_MEADOW) {
+        float ndx = g_selfX - FLORA_NPC.x;
+        float ndz = g_selfZ - FLORA_NPC.z;
+        s16 target = (hypotf(ndx, ndz) < 3.6f) ? yaw_from_vec(ndx, ndz) : FLORA_NPC.defaultYaw;
+        g_floraYaw = step_angle_15(g_floraYaw, target, 3);
+    } else if (g_zone == ZONE_CAVE) {
+        float ndx = g_selfX - VAEL_NPC.x;
+        float ndz = g_selfZ - VAEL_NPC.z;
+        s16 target = (hypotf(ndx, ndz) < 3.8f) ? yaw_from_vec(ndx, ndz) : VAEL_NPC.defaultYaw;
+        g_vaelYaw = step_angle_15(g_vaelYaw, target, 3);
+    } else if (g_zone == ZONE_AURORA) {
+        float ndx = g_selfX - MOCHI_NPC.x;
+        float ndz = g_selfZ - MOCHI_NPC.z;
+        s16 target = (hypotf(ndx, ndz) < 3.6f) ? yaw_from_vec(ndx, ndz) : MOCHI_NPC.defaultYaw;
+        g_mochiYaw = step_angle_15(g_mochiYaw, target, 3);
+    } else {
+        for (int i = 0; i < NUM_NPCS; i++) {
+            float ndx = g_selfX - PLAZA_NPCS[i].x;
+            float ndz = g_selfZ - PLAZA_NPCS[i].z;
+            s16 target = (hypotf(ndx, ndz) < 3.4f) ? yaw_from_vec(ndx, ndz) : PLAZA_NPCS[i].defaultYaw;
+            g_npcYaw[i] = step_angle_15(g_npcYaw[i], target, 3);
+        }
     }
 
     // Smooth remote player interpolation + yaw
@@ -1020,13 +1774,15 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
         rp.yaw = step_angle_15(rp.yaw, rp.targetYaw, 2);
     }
 
-    // Smooth camera follow (clamped inside forest border)
+    // Smooth camera follow framed for active island/cavern perimeter
+    float camLimX = (g_zone == ZONE_CAVE) ? 48.0f : ((g_zone == ZONE_AURORA || g_zone == ZONE_MEADOW) ? 9.5f : 12.2f);
+    float camLimZ = (g_zone == ZONE_CAVE) ? 35.0f : ((g_zone == ZONE_AURORA || g_zone == ZONE_MEADOW) ? 6.5f :  7.8f);
     float targetCamX = g_selfX * M2U;
     float targetCamZ = g_selfZ * M2U;
-    if (targetCamX < -10.5f) targetCamX = -10.5f;
-    if (targetCamX >  10.5f) targetCamX =  10.5f;
-    if (targetCamZ < -6.5f)  targetCamZ = -6.5f;
-    if (targetCamZ >  7.0f)  targetCamZ =  7.0f;
+    if (targetCamX < -camLimX) targetCamX = -camLimX;
+    if (targetCamX >  camLimX) targetCamX =  camLimX;
+    if (targetCamZ < -camLimZ) targetCamZ = -camLimZ;
+    if (targetCamZ >  camLimZ) targetCamZ =  camLimZ;
     g_camX += (targetCamX - g_camX) * 0.22f;
     g_camZ += (targetCamZ - g_camZ) * 0.22f;
 
@@ -1035,14 +1791,70 @@ void world_update(u32 keysDownMask, u32 keysHeldMask, int bg2Id, PrintConsole* t
 
     // Project & render floating nametags on BG3 (rows 1..20)
     clear_top_playfield_text(topCon);
-    for (int i = 0; i < NUM_NPCS; i++) {
+    if (g_zone == ZONE_MEADOW) {
         int sx = 0, sy = 0;
-        float bodyH = PLAZA_NPCS[i].avatar.bodyHeight100 / 100.0f;
-        float x3 = PLAZA_NPCS[i].x * M2U;
-        float z3 = PLAZA_NPCS[i].z * M2U;
-        float y3 = ground_y_at(PLAZA_NPCS[i].x, PLAZA_NPCS[i].z) + (1.15f * bodyH + 1.08f) * AV_SCALE;
+        float bodyH = FLORA_NPC.avatar.bodyHeight100 / 100.0f;
+        float x3 = FLORA_NPC.x * M2U;
+        float z3 = FLORA_NPC.z * M2U;
+        float y3 = ground_y_at(FLORA_NPC.x, FLORA_NPC.z) + (1.15f * bodyH + 1.08f) * AV_SCALE;
         if (project_to_screen(x3, y3, z3 - 0.35f, sx, sy)) {
-            draw_nametag(topCon, sx, sy, PLAZA_NPCS[i].name, PLAZA_NPCS[i].color);
+            draw_nametag(topCon, sx, sy, FLORA_NPC.name, FLORA_NPC.color);
+        }
+        if (project_to_screen(0.0f, 2.35f * M2U, -8.35f * M2U - 0.35f, sx, sy)) {
+            draw_nametag(topCon, sx, sy, "To Plaza", 6);
+        }
+    } else if (g_zone == ZONE_CAVE) {
+        int sx = 0, sy = 0;
+        for (int i = 0; i < NUM_IRON_VEINS; i++) {
+            bool ready = (g_veinsReadyMask & (1u << i)) != 0;
+            if (project_to_screen(IRON_VEINS[i].x * M2U, 2.15f * M2U, IRON_VEINS[i].z * M2U - 0.35f, sx, sy)) {
+                draw_nametag(topCon, sx, sy, ready ? "Iron Vein" : "Depleted", ready ? 2 : 0);
+            }
+        }
+        float bodyH = VAEL_NPC.avatar.bodyHeight100 / 100.0f;
+        if (project_to_screen(VAEL_NPC.x * M2U, ground_y_at(VAEL_NPC.x, VAEL_NPC.z) + (1.15f * bodyH + 1.08f) * AV_SCALE, VAEL_NPC.z * M2U - 0.35f, sx, sy)) {
+            draw_nametag(topCon, sx, sy, VAEL_NPC.name, VAEL_NPC.color);
+        }
+        if (project_to_screen(35.4f * M2U, 2.55f * M2U, -20.0f * M2U - 0.35f, sx, sy)) {
+            draw_nametag(topCon, sx, sy, "To Aurora", 6);
+        }
+        if (project_to_screen(-35.5f * M2U, 3.20f * M2U, 20.0f * M2U - 0.35f, sx, sy)) {
+            draw_nametag(topCon, sx, sy, "Sanctum", 5);
+        }
+    } else if (g_zone == ZONE_AURORA) {
+        int sx = 0, sy = 0;
+        float bodyH = MOCHI_NPC.avatar.bodyHeight100 / 100.0f;
+        float x3 = MOCHI_NPC.x * M2U;
+        float z3 = MOCHI_NPC.z * M2U;
+        float y3 = ground_y_at(MOCHI_NPC.x, MOCHI_NPC.z) + (1.15f * bodyH + 1.08f) * AV_SCALE;
+        if (project_to_screen(x3, y3, z3 - 0.35f, sx, sy)) {
+            draw_nametag(topCon, sx, sy, MOCHI_NPC.name, MOCHI_NPC.color);
+        }
+        if (project_to_screen(11.35f * M2U, 2.35f * M2U, -0.35f, sx, sy)) {
+            draw_nametag(topCon, sx, sy, "To Plaza", 6);
+        }
+        if (project_to_screen(-10.15f * M2U, 2.45f * M2U, -0.35f, sx, sy)) {
+            draw_nametag(topCon, sx, sy, "Cave", 5);
+        }
+    } else {
+        int sx = 0, sy = 0;
+        if (project_to_screen(QE_X * M2U, 2.55f * M2U, QE_Z * M2U - 0.35f, sx, sy)) {
+            draw_nametag(topCon, sx, sy, "Quantum", 5);
+        }
+        if (project_to_screen(-13.45f * M2U, 2.35f * M2U, -2.85f * M2U - 0.35f, sx, sy)) {
+            draw_nametag(topCon, sx, sy, "Aurora", 6);
+        }
+        if (project_to_screen(0.0f, 2.35f * M2U, 9.25f * M2U - 0.35f, sx, sy)) {
+            draw_nametag(topCon, sx, sy, "Blossom", 5);
+        }
+        for (int i = 0; i < NUM_NPCS; i++) {
+            float bodyH = PLAZA_NPCS[i].avatar.bodyHeight100 / 100.0f;
+            float x3 = PLAZA_NPCS[i].x * M2U;
+            float z3 = PLAZA_NPCS[i].z * M2U;
+            float y3 = ground_y_at(PLAZA_NPCS[i].x, PLAZA_NPCS[i].z) + (1.15f * bodyH + 1.08f) * AV_SCALE;
+            if (project_to_screen(x3, y3, z3 - 0.35f, sx, sy)) {
+                draw_nametag(topCon, sx, sy, PLAZA_NPCS[i].name, PLAZA_NPCS[i].color);
+            }
         }
     }
     for (int i = 0; i < MAX_REMOTES; i++) {
@@ -1190,6 +2002,55 @@ static void draw_one_avatar_opaque(int slot, float xm, float zm, s16 yaw, u16 wa
     glPushMatrix();
     glTranslatef32(handBaseXF, handBaseYF + rHandLift, floattof32(0.06f) - handZSwing);
     emit_avatar_dl(AV_BASE_PARTS[AV_BASE_HAND]);
+
+    // 2c+. In-world 3D fishing rod + line + bobbing float when actively fishing
+    if (slot == 0 && g_selfFishing) {
+        glBindTexture(0, 0);
+        glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
+        GFX_DIFFUSE_AMBIENT = 0;
+        // Diagonal bamboo/wood rod shaft extending forward & upward from right hand
+        GFX_SPECULAR_EMISSION = ((u32)RGB15(23, 16, 8) << 16);
+        v16 rx0 = floattov16(-0.08f), ry0 = floattov16(-0.04f), rz0 = floattov16(0.0f);
+        v16 rx1 = floattov16( 0.08f), ry1 = floattov16(-0.04f), rz1 = floattov16(0.0f);
+        v16 tx0 = floattov16(-0.03f), ty0 = floattov16( 1.25f), tz0 = floattov16(1.95f);
+        v16 tx1 = floattov16( 0.03f), ty1 = floattov16( 1.25f), tz1 = floattov16(1.95f);
+        glBegin(GL_QUADS);
+            glVertex3v16(rx0, ry0, rz0);
+            glVertex3v16(rx1, ry1, rz1);
+            glVertex3v16(tx1, ty1, tz1);
+            glVertex3v16(tx0, ty0, tz0);
+        glEnd();
+        // Thin silver fishing line hanging straight down toward bobber
+        s32 bobOffF = (s32)(((s64)sinLerp((u16)(g_idlePhase * 3)) * floattof32(0.08f)) >> 12);
+        v16 bobY = (v16)(floattov16(-0.62f) + bobOffF);
+        GFX_SPECULAR_EMISSION = ((u32)RGB15(26, 28, 30) << 16);
+        glBegin(GL_QUADS);
+            glVertex3v16(floattov16(-0.015f), ty0, tz0);
+            glVertex3v16(floattov16( 0.015f), ty0, tz0);
+            glVertex3v16(floattov16( 0.015f), bobY, tz0);
+            glVertex3v16(floattov16(-0.015f), bobY, tz0);
+        glEnd();
+        // Red bobber cap
+        v16 br = floattov16(0.14f);
+        GFX_SPECULAR_EMISSION = ((u32)RGB15(30, 6, 8) << 16);
+        glBegin(GL_QUADS);
+            glVertex3v16(-br, bobY + br, tz0);
+            glVertex3v16( br, bobY + br, tz0);
+            glVertex3v16( br, bobY,      tz0);
+            glVertex3v16(-br, bobY,      tz0);
+        glEnd();
+        // White bobber lower half
+        GFX_SPECULAR_EMISSION = ((u32)RGB15(31, 31, 31) << 16);
+        glBegin(GL_QUADS);
+            glVertex3v16(-br, bobY,      tz0);
+            glVertex3v16( br, bobY,      tz0);
+            glVertex3v16( br, bobY - br, tz0);
+            glVertex3v16(-br, bobY - br, tz0);
+        glEnd();
+        glBindTexture(0, g_charFaceTexIds[slot]);
+        glPolyFmt(POLY_ALPHA(31) | POLY_CULL_BACK | POLY_FORMAT_LIGHT0 | POLY_FORMAT_LIGHT1 | POLY_ID(0));
+        set_avatar_lit_color(RGB15(31, 31, 31));
+    }
     glPopMatrix(1);
 
     // 2d. Floating chibi head group
@@ -1246,141 +2107,336 @@ static void draw_one_avatar_shadow(float xm, float zm, u16 walkPhase, bool movin
     glPopMatrix(1);
 }
 
+static inline void emit_lm_part(const PlazaPartDraw& pd, u32 polyId) {
+    u32 cull = pd.cullBack ? POLY_CULL_BACK : POLY_CULL_NONE;
+    if (pd.unlit) {
+        glPolyFmt(POLY_ALPHA(pd.alpha) | cull | POLY_ID(polyId));
+        GFX_DIFFUSE_AMBIENT = 0;
+        GFX_SPECULAR_EMISSION = ((u32)pd.rgb15 << 16);
+    } else {
+        glPolyFmt(POLY_ALPHA(pd.alpha) | cull | POLY_FORMAT_LIGHT0 | POLY_FORMAT_LIGHT1 | POLY_ID(polyId));
+        set_avatar_lit_color(pd.rgb15);
+    }
+    const u32* words = PLAZA_LM_DL_BLOB + pd.dlOffset;
+    for (u16 w = 0; w < pd.dlWords; w++) {
+        GFX_FIFO = words[w];
+    }
+}
+
+static void emit_lm_group(u8 lmId, bool wantTranslucent, u32 polyIdBase) {
+    const PlazaLandmarkDef& def = PLAZA_LANDMARKS[lmId];
+    for (u16 i = 0; i < def.partCount; i++) {
+        const PlazaPartDraw& pd = PLAZA_LM_PARTS[def.firstPart + i];
+        bool isTrans = (pd.alpha < 31);
+        if (isTrans != wantTranslucent) continue;
+        emit_lm_part(pd, isTrans ? (polyIdBase + (i & 7)) : 0);
+    }
+}
+
 static void draw_terrain() {
+    // 1. Active 256x256 8bpp ground plane (Plaza, Aurora Lake, or Crystal Cave!)
+    glBindTexture(0, g_groundTexId);
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
     glColor3b(255, 255, 255);
 
-    const s32 camXf = floattof32(g_camX);
-    const s32 camZf = floattof32(g_camZ);
-    const s32 CULL_X = floattof32(13.5f);
-    const s32 CULL_Z = floattof32(11.8f);
-
-    int izMin = GRID_NZ, izMax = -1;
-    for (int iz = 0; iz < GRID_NZ; iz++) {
-        if (abs(g_gridCzF32[iz] - camZf) <= CULL_Z) {
-            if (iz < izMin) izMin = iz;
-            if (iz > izMax) izMax = iz;
-        }
-    }
-    int ixMin = GRID_NX, ixMax = -1;
-    for (int ix = 0; ix < GRID_NX; ix++) {
-        if (abs(g_gridCxF32[ix] - camXf) <= CULL_X) {
-            if (ix < ixMin) ixMin = ix;
-            if (ix > ixMax) ixMax = ix;
-        }
-    }
-
-    static const int SURF_ORDER[6] = {
-        TEX_GRASS, TEX_FLOWER, TEX_BRICK, TEX_CURB, TEX_FLAGSTONE, TEX_WATER
-    };
-    const int wScroll = (g_waterTick >> 2) & 15;
-    const v16 VY_GROUND = 0;
-    const v16 VY_WATER = floattov16(-0.18f / 8.0f);
-
-    if (izMin <= izMax && ixMin <= ixMax) {
-        glPushMatrix();
-        glScalef32(inttof32(8), inttof32(8), inttof32(8));
-
-        for (int s = 0; s < 6; s++) {
-            int surf = SURF_ORDER[s];
-            glBindTexture(0, g_terTexIds[surf]);
-            v16 vy = (surf == TEX_WATER) ? VY_WATER : VY_GROUND;
-
-            glBegin(GL_QUADS);
-            for (int iz = izMin; iz <= izMax; iz++) {
-                v16 vz0 = g_gridVz[iz];
-                v16 vz1 = g_gridVz[iz + 1];
-                int gz = GRID_GZ_MIN + iz;
-
-                for (int ix = ixMin; ix <= ixMax; ix++) {
-                    if (g_groundSurf[iz][ix] != surf) continue;
-                    v16 vx0 = g_gridVx[ix];
-                    v16 vx1 = g_gridVx[ix + 1];
-
-                    t16 u0 = 0, v0 = 0, u1 = inttot16(16), v1 = inttot16(16);
-                    if (surf == TEX_WATER) {
-                        u0 = inttot16(wScroll); v0 = inttot16(wScroll);
-                        u1 = inttot16(wScroll + 16); v1 = inttot16(wScroll + 16);
-                    } else if (surf == TEX_FLAGSTONE) {
-                        int gx = GRID_GX_MIN + ix;
-                        int su = (gx & 1) * 32;
-                        int sv = (gz & 1) * 32;
-                        u0 = inttot16(su); v0 = inttot16(sv);
-                        u1 = inttot16(su + 32); v1 = inttot16(sv + 32);
-                    } else if (surf == TEX_CURB || surf == TEX_BRICK) {
-                        u1 = inttot16(32); v1 = inttot16(32);
-                    }
-
-                    glTexCoord2t16(u0, v0); glVertex3v16(vx0, vy, vz0);
-                    glTexCoord2t16(u0, v1); glVertex3v16(vx0, vy, vz1);
-                    glTexCoord2t16(u1, v1); glVertex3v16(vx1, vy, vz1);
-                    glTexCoord2t16(u1, v0); glVertex3v16(vx1, vy, vz0);
-                }
-            }
-            glEnd();
-        }
-        glPopMatrix(1);
-    }
-
-    const v16 PIER_HW = floattov16(2.55f);
-    const v16 PIER_HD = floattov16(1.15f);
-    const v16 PIER_TOP = floattov16(0.18f);
-    const v16 PIER_BOT = floattov16(-0.18f);
-    glBindTexture(0, g_terTexIds[TEX_BRIDGE]);
+    const int sub = g_groundSub;
     glPushMatrix();
-    glTranslatef32(g_pierXF32, PIER_TOP, g_pierZF32);
+    glScalef32(inttof32(8), inttof32(8), inttof32(8));
     glBegin(GL_QUADS);
-        glTexCoord2t16(inttot16(0),  inttot16(0));  glVertex3v16(-PIER_HW, 0, -PIER_HD);
-        glTexCoord2t16(inttot16(0),  inttot16(64)); glVertex3v16(-PIER_HW, 0,  PIER_HD);
-        glTexCoord2t16(inttot16(32), inttot16(64)); glVertex3v16( PIER_HW, 0,  PIER_HD);
-        glTexCoord2t16(inttot16(32), inttot16(0));  glVertex3v16( PIER_HW, 0, -PIER_HD);
+    for (int iz = 0; iz < sub; iz++) {
+        v16 vz0 = g_groundVz[iz];
+        v16 vz1 = g_groundVz[iz + 1];
+        t16 tv0 = g_groundV[iz];
+        t16 tv1 = g_groundV[iz + 1];
+        for (int ix = 0; ix < sub; ix++) {
+            v16 vx0 = g_groundVx[ix];
+            v16 vx1 = g_groundVx[ix + 1];
+            t16 tu0 = g_groundU[ix];
+            t16 tu1 = g_groundU[ix + 1];
+            glTexCoord2t16(tu0, tv0); glVertex3v16(vx0, 0, vz0);
+            glTexCoord2t16(tu0, tv1); glVertex3v16(vx0, 0, vz1);
+            glTexCoord2t16(tu1, tv1); glVertex3v16(vx1, 0, vz1);
+            glTexCoord2t16(tu1, tv0); glVertex3v16(vx1, 0, vz0);
+        }
+    }
+    glEnd();
+
+    // 2. Recessed 24-segment organic round lakes (animated caustic water at y = -0.18)
+    const t16 wOffU = inttot16((g_waterTick >> 2) & 31);
+    const t16 wOffV = inttot16((g_waterTick >> 3) & 31);
+    const v16 vyWater = floattov16(-0.18f / 8.0f);
+    int lakeStart = 0, lakeEnd = 2;
+    if (g_zone == ZONE_MEADOW) { lakeStart = 0; lakeEnd = 0; }
+    else if (g_zone == ZONE_CAVE) { lakeStart = 3; lakeEnd = 4; }
+    else if (g_zone == ZONE_AURORA) { lakeStart = 2; lakeEnd = 3; }
+
+    for (int l = lakeStart; l < lakeEnd; l++) {
+        const CachedLake& lk = g_cachedLakes[l];
+        glBindTexture(0, g_smallTexIds[l >= 2 ? 2 : l]); // 0=LAGOON, 1=COVE, 2=AURORA/CRYSTAL
+        glColor3b(255, 255, 255);
+        glBegin(GL_TRIANGLES);
+        for (int i = 0; i < PLAZA_LAKE_SEGS; i++) {
+            int j = (i + 1) % PLAZA_LAKE_SEGS;
+            glTexCoord2t16(lk.cu + wOffU,    lk.cv + wOffV);    glVertex3v16(lk.cx,    vyWater, lk.cz);
+            glTexCoord2t16(lk.pu[i] + wOffU, lk.pv[i] + wOffV); glVertex3v16(lk.px[i], vyWater, lk.pz[i]);
+            glTexCoord2t16(lk.pu[j] + wOffU, lk.pv[j] + wOffV); glVertex3v16(lk.px[j], vyWater, lk.pz[j]);
+        }
+        glEnd();
+    }
+
+    // 3. Carved 3D recessed lake basin walls & floating platform edge skirt
+    glBindTexture(0, 0);
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
+    const v16 vyTop = floattov16( 0.005f / 8.0f);
+    const v16 vyBot = floattov16(-0.32f  / 8.0f);
+    glColor(g_zone == ZONE_CAVE ? RGB15(3, 6, 12) : (g_zone == ZONE_AURORA ? RGB15(4, 12, 14) : RGB15(6, 12, 9)));
+    glBegin(GL_QUADS);
+    for (int l = lakeStart; l < lakeEnd; l++) {
+        const CachedLake& lk = g_cachedLakes[l];
+        for (int i = 0; i < PLAZA_LAKE_SEGS; i++) {
+            int j = (i + 1) % PLAZA_LAKE_SEGS;
+            glVertex3v16(lk.px[i], vyTop, lk.pz[i]);
+            glVertex3v16(lk.px[j], vyTop, lk.pz[j]);
+            glVertex3v16(lk.px[j], vyBot, lk.pz[j]);
+            glVertex3v16(lk.px[i], vyBot, lk.pz[i]);
+        }
+    }
+    glEnd();
+
+    // Outer floating platform edge skirt
+    const v16 xMin = g_groundVx[0], xMax = g_groundVx[sub];
+    const v16 zMin = g_groundVz[0], zMax = g_groundVz[sub];
+    const v16 vySkirt = floattov16(-0.80f / 8.0f);
+    glColor(g_zone == ZONE_MEADOW ? RGB15(15, 11, 8) : (g_zone == ZONE_CAVE ? RGB15(2, 2, 5) : (g_zone == ZONE_AURORA ? RGB15(3, 8, 12) : RGB15(7, 7, 10))));
+    glBegin(GL_QUADS);
+        glVertex3v16(xMin, 0, zMax); glVertex3v16(xMax, 0, zMax); glVertex3v16(xMax, vySkirt, zMax); glVertex3v16(xMin, vySkirt, zMax);
+        glVertex3v16(xMax, 0, zMin); glVertex3v16(xMin, 0, zMin); glVertex3v16(xMin, vySkirt, zMin); glVertex3v16(xMax, vySkirt, zMin);
+        glVertex3v16(xMin, 0, zMin); glVertex3v16(xMin, 0, zMax); glVertex3v16(xMin, vySkirt, zMax); glVertex3v16(xMin, vySkirt, zMin);
+        glVertex3v16(xMax, 0, zMax); glVertex3v16(xMax, 0, zMin); glVertex3v16(xMax, vySkirt, zMin); glVertex3v16(xMax, vySkirt, zMax);
     glEnd();
     glPopMatrix(1);
 
-    glColor3b(150, 120, 95);
+    // 4. Timber Fishing Pier / Dock (Plaza NW Pier, Aurora Dock, or Crystal Cave Lake Dock)
+    if (g_zone != ZONE_MEADOW) {
+    const v16 pierY    = floattov16(0.12f * M2U);
+    const v16 pierBotY = floattov16(0.03f * M2U);
+
     glPushMatrix();
-    glTranslatef32(g_pierXF32, 0, g_pierFrontZF32);
-    glBegin(GL_QUADS);
-        glTexCoord2t16(inttot16(0),  inttot16(0));  glVertex3v16(-PIER_HW, PIER_TOP, 0);
-        glTexCoord2t16(inttot16(0),  inttot16(16)); glVertex3v16(-PIER_HW, PIER_BOT, 0);
-        glTexCoord2t16(inttot16(32), inttot16(16)); glVertex3v16( PIER_HW, PIER_BOT, 0);
-        glTexCoord2t16(inttot16(32), inttot16(0));  glVertex3v16( PIER_HW, PIER_TOP, 0);
-    glEnd();
+    if (g_zone == ZONE_CAVE) {
+        const v16 dockHX = floattov16(CDOCK_HALF_X * M2U);
+        const v16 dockHZ = floattov16(CDOCK_HALF_Z * M2U);
+        const v16 rampX  = floattov16((CDOCK_HALF_X + 0.40f) * M2U);
+        glTranslatef32(g_cdockXF32, 0, g_cdockZF32);
+
+        glBindTexture(0, g_smallTexIds[3]); // TEX_PIER_WOOD
+        glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
+        glColor3b(215, 200, 225); // Moody cavern lantern tint on timber planks
+        glBegin(GL_QUADS);
+            glTexCoord2t16(inttot16(0),  inttot16(0));  glVertex3v16(-dockHX, pierY, -dockHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(32)); glVertex3v16(-dockHX, pierY,  dockHZ);
+            glTexCoord2t16(inttot16(64), inttot16(32)); glVertex3v16( dockHX, pierY,  dockHZ);
+            glTexCoord2t16(inttot16(64), inttot16(0));  glVertex3v16( dockHX, pierY, -dockHZ);
+            // Gentle shore entry ramp (+X end)
+            glTexCoord2t16(inttot16(0),  inttot16(0));  glVertex3v16(dockHX, pierY, -dockHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(32)); glVertex3v16(dockHX, pierY,  dockHZ);
+            glTexCoord2t16(inttot16(12), inttot16(32)); glVertex3v16(rampX,  0,      dockHZ);
+            glTexCoord2t16(inttot16(12), inttot16(0));  glVertex3v16(rampX,  0,     -dockHZ);
+        glEnd();
+        glColor3b(120, 105, 110);
+        glBegin(GL_QUADS);
+            glTexCoord2t16(inttot16(0),  inttot16(0)); glVertex3v16(-dockHX, pierY,    dockHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(8)); glVertex3v16(-dockHX, pierBotY, dockHZ);
+            glTexCoord2t16(inttot16(64), inttot16(8)); glVertex3v16( dockHX, pierBotY, dockHZ);
+            glTexCoord2t16(inttot16(64), inttot16(0)); glVertex3v16( dockHX, pierY,    dockHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(0)); glVertex3v16(-dockHX, pierY,   -dockHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(8)); glVertex3v16(-dockHX, pierBotY,-dockHZ);
+            glTexCoord2t16(inttot16(32), inttot16(8)); glVertex3v16(-dockHX, pierBotY, dockHZ);
+            glTexCoord2t16(inttot16(32), inttot16(0)); glVertex3v16(-dockHX, pierY,    dockHZ);
+        glEnd();
+        glBindTexture(0, 0);
+        glScalef32(g_lmBaseScaleF, g_lmBaseScaleF, g_lmBaseScaleF);
+        emit_lm_group(LM_CAVE_DOCK_DETAILS, false, 0);
+    } else if (g_zone == ZONE_AURORA) {
+        const v16 dockHX = floattov16(ADOCK_HALF_X * M2U);
+        const v16 dockHZ = floattov16(ADOCK_HALF_Z * M2U);
+        const v16 rampX  = floattov16((ADOCK_HALF_X + 0.40f) * M2U);
+        glTranslatef32(g_adockXF32, 0, g_adockZF32);
+
+        glBindTexture(0, g_smallTexIds[3]); // TEX_PIER_WOOD
+        glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
+        glColor3b(235, 248, 255); // Slight frost tint on aurora planks
+        glBegin(GL_QUADS);
+            glTexCoord2t16(inttot16(0),  inttot16(0));  glVertex3v16(-dockHX, pierY, -dockHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(32)); glVertex3v16(-dockHX, pierY,  dockHZ);
+            glTexCoord2t16(inttot16(64), inttot16(32)); glVertex3v16( dockHX, pierY,  dockHZ);
+            glTexCoord2t16(inttot16(64), inttot16(0));  glVertex3v16( dockHX, pierY, -dockHZ);
+            // Gentle shore entry ramp (+X end)
+            glTexCoord2t16(inttot16(0),  inttot16(0));  glVertex3v16(dockHX, pierY, -dockHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(32)); glVertex3v16(dockHX, pierY,  dockHZ);
+            glTexCoord2t16(inttot16(12), inttot16(32)); glVertex3v16(rampX,  0,      dockHZ);
+            glTexCoord2t16(inttot16(12), inttot16(0));  glVertex3v16(rampX,  0,     -dockHZ);
+        glEnd();
+        glColor3b(145, 130, 115);
+        glBegin(GL_QUADS);
+            glTexCoord2t16(inttot16(0),  inttot16(0)); glVertex3v16(-dockHX, pierY,    dockHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(8)); glVertex3v16(-dockHX, pierBotY, dockHZ);
+            glTexCoord2t16(inttot16(64), inttot16(8)); glVertex3v16( dockHX, pierBotY, dockHZ);
+            glTexCoord2t16(inttot16(64), inttot16(0)); glVertex3v16( dockHX, pierY,    dockHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(0)); glVertex3v16(-dockHX, pierY,   -dockHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(8)); glVertex3v16(-dockHX, pierBotY,-dockHZ);
+            glTexCoord2t16(inttot16(32), inttot16(8)); glVertex3v16(-dockHX, pierBotY, dockHZ);
+            glTexCoord2t16(inttot16(32), inttot16(0)); glVertex3v16(-dockHX, pierY,    dockHZ);
+        glEnd();
+        glBindTexture(0, 0);
+        glScalef32(g_lmBaseScaleF, g_lmBaseScaleF, g_lmBaseScaleF);
+        emit_lm_group(LM_AURORA_DOCK_DETAILS, false, 0);
+    } else {
+        const v16 pierHX = floattov16(PIER_HALF_X * M2U);
+        const v16 pierHZ = floattov16(PIER_HALF_Z * M2U);
+        const v16 rampX  = floattov16((PIER_HALF_X + 0.36f) * M2U);
+        glTranslatef32(g_pierXF32, 0, g_pierZF32);
+        glRotateYi(PIER_ROTY_15);
+
+        glBindTexture(0, g_smallTexIds[3]); // TEX_PIER_WOOD
+        glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
+        glColor3b(255, 255, 255);
+        glBegin(GL_QUADS);
+            glTexCoord2t16(inttot16(0),  inttot16(0));  glVertex3v16(-pierHX, pierY, -pierHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(32)); glVertex3v16(-pierHX, pierY,  pierHZ);
+            glTexCoord2t16(inttot16(64), inttot16(32)); glVertex3v16( pierHX, pierY,  pierHZ);
+            glTexCoord2t16(inttot16(64), inttot16(0));  glVertex3v16( pierHX, pierY, -pierHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(0));  glVertex3v16(pierHX, pierY, -pierHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(32)); glVertex3v16(pierHX, pierY,  pierHZ);
+            glTexCoord2t16(inttot16(12), inttot16(32)); glVertex3v16(rampX,  0,      pierHZ);
+            glTexCoord2t16(inttot16(12), inttot16(0));  glVertex3v16(rampX,  0,     -pierHZ);
+        glEnd();
+        glColor3b(165, 130, 100);
+        glBegin(GL_QUADS);
+            glTexCoord2t16(inttot16(0),  inttot16(0)); glVertex3v16(-pierHX, pierY,    pierHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(8)); glVertex3v16(-pierHX, pierBotY, pierHZ);
+            glTexCoord2t16(inttot16(64), inttot16(8)); glVertex3v16( pierHX, pierBotY, pierHZ);
+            glTexCoord2t16(inttot16(64), inttot16(0)); glVertex3v16( pierHX, pierY,    pierHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(0)); glVertex3v16(-pierHX, pierY,   -pierHZ);
+            glTexCoord2t16(inttot16(0),  inttot16(8)); glVertex3v16(-pierHX, pierBotY,-pierHZ);
+            glTexCoord2t16(inttot16(32), inttot16(8)); glVertex3v16(-pierHX, pierBotY, pierHZ);
+            glTexCoord2t16(inttot16(32), inttot16(0)); glVertex3v16(-pierHX, pierY,    pierHZ);
+        glEnd();
+        glBindTexture(0, 0);
+        glScalef32(g_lmBaseScaleF, g_lmBaseScaleF, g_lmBaseScaleF);
+        emit_lm_group(LM_PIER_DETAILS, false, 0);
+    }
     glPopMatrix(1);
+    }
     glColor3b(255, 255, 255);
 }
 
 static void draw_prop_pass(bool wantTranslucent) {
+    glBindTexture(0, 0);
     const s32 camXf = floattof32(g_camX);
     const s32 camZf = floattof32(g_camZ);
-    const s32 CULL_X = floattof32(15.5f);
-    const s32 CULL_Z = floattof32(13.5f);
+    const s32 CULL_X = floattof32(16.0f);
+    const s32 CULL_Z = floattof32(14.0f);
 
-    for (int i = 0; i < NUM_PROPS; i++) {
-        const CachedProp& cp = g_cachedProps[i];
-        if (abs(cp.x3f - camXf) > CULL_X || abs(cp.z3f - camZf) > CULL_Z) continue;
+    const CachedLm* list = g_cachedLms;
+    int count = NUM_LM_INSTS;
+    if (g_zone == ZONE_MEADOW) {
+        list = g_cachedMeadowLms;
+        count = NUM_MEADOW_LM_INSTS;
+    } else if (g_zone == ZONE_CAVE) {
+        list = g_cachedCaveLms;
+        count = NUM_CAVE_LM_INSTS;
+    } else if (g_zone == ZONE_AURORA) {
+        list = g_cachedAuroraLms;
+        count = NUM_AURORA_LM_INSTS;
+    }
+    for (int i = 0; i < count; i++) {
+        const CachedLm& cl = list[i];
+        if (abs(cl.x3f - camXf) > CULL_X || abs(cl.z3f - camZf) > CULL_Z) continue;
 
-        const PlazaModelDef& mdl = PLAZA_MODELS[cp.propId];
-        for (int d = 0; d < mdl.drawCount; d++) {
-            const PlazaDrawCmd& dc = PLAZA_DRAWS[mdl.firstDraw + d];
-            if ((dc.translucent != 0) != wantTranslucent) continue;
+        glPushMatrix();
+        glTranslatef32(cl.x3f, cl.y3f, cl.z3f);
+        if (cl.rotY) glRotateYi(cl.rotY);
+        glScalef32(cl.sf, cl.sf, cl.sf);
+        emit_lm_group(cl.lmId, wantTranslucent, 32);
+        glPopMatrix(1);
+    }
 
-            s32 y3f = (wantTranslucent && dc.texId == 1) ? cp.yShadow3f : cp.y3f;
+    // Dynamic harvestable Iron Ore Veins in Crystal Cave (swap gleaming ready vs depleted crevices!)
+    if (g_zone == ZONE_CAVE && !wantTranslucent) {
+        for (int i = 0; i < NUM_IRON_VEINS; i++) {
+            const s32 vx = floattof32(IRON_VEINS[i].x * M2U);
+            const s32 vz = floattof32(IRON_VEINS[i].z * M2U);
+            if (abs(vx - camXf) > CULL_X || abs(vz - camZf) > CULL_Z) continue;
+            bool ready = (g_veinsReadyMask & (1u << i)) != 0;
             glPushMatrix();
-            glTranslatef32(cp.x3f, y3f, cp.z3f);
-            glScalef32(cp.sf, cp.sf, cp.sf);
+            glTranslatef32(vx, 0, vz);
+            if (IRON_VEINS[i].rotY) glRotateYi(IRON_VEINS[i].rotY);
+            glScalef32(g_lmBaseScaleF, g_lmBaseScaleF, g_lmBaseScaleF);
+            emit_lm_group(ready ? LM_IRON_VEIN_READY : LM_IRON_VEIN_DEPLETED, false, 0);
+            glPopMatrix(1);
+        }
+    }
 
-            glBindTexture(0, g_propTexIds[dc.texId]);
-            u32 polyId = wantTranslucent ? (32 + (d & 7)) : 0;
-            glPolyFmt(dc.polyAttr | POLY_ID(polyId));
-            GFX_DIFFUSE_AMBIENT = dc.diffAmb;
-            GFX_SPECULAR_EMISSION = dc.specEmi;
+    if (g_zone == ZONE_PLAZA && !wantTranslucent) {
+        // Animated spinning Fountain sky-crystal finial at (0, 2.28m, 0)
+        if (abs(camXf) < CULL_X && abs(camZf) < CULL_Z) {
+            glPushMatrix();
+            glTranslatef32(0, floattof32(2.28f * M2U), 0);
+            glRotateYi((s16)((g_waterTick * 120) & 0x7FFF));
+            glScalef32(g_lmBaseScaleF, g_lmBaseScaleF, g_lmBaseScaleF);
+            emit_lm_group(LM_FOUNTAIN_FINIAL, false, 0);
+            glPopMatrix(1);
+        }
 
-            const PlazaDlDef& dl = PLAZA_DLS[dc.dlId];
-            const u32* words = PLAZA_DL_BLOB + dl.offset;
-            for (u32 w = 0; w < dl.wordCount; w++) {
-                GFX_FIFO = words[w];
-            }
+        // Animated spinning Teal Portal Ring at North Home Portal (0, 1.85m, -8.76m)
+        const s32 pZf = floattof32(-8.76f * M2U);
+        if (abs(camXf) < CULL_X && abs(pZf - camZf) < CULL_Z) {
+            glPushMatrix();
+            glTranslatef32(0, floattof32(1.85f * M2U), pZf);
+            glRotateZi((s16)((g_waterTick * 160) & 0x7FFF));
+            glScalef32(g_lmBaseScaleF, g_lmBaseScaleF, g_lmBaseScaleF);
+            emit_lm_group(LM_PORTAL_RING, false, 0);
+            glPopMatrix(1);
+        }
+
+        // Animated Quantum Engine (4.8, -6.2): 3 counter-spinning glowing rings + bobbing prismatic core!
+        const s32 qXf = floattof32(QE_X * M2U);
+        const s32 qZf = floattof32(QE_Z * M2U);
+        if (abs(qXf - camXf) < CULL_X && abs(qZf - camZf) < CULL_Z) {
+            s32 bobF = (s32)(((s64)sinLerp((u16)(g_idlePhase * 2)) * floattof32(0.14f * M2U)) >> 12);
+            s32 coreYf = floattof32(1.65f * M2U) + bobF;
+
+            glPushMatrix();
+            glTranslatef32(qXf, coreYf, qZf);
+
+            // Outer Cyan Ring (Y spin)
+            glPushMatrix();
+            glRotateYi((s16)((g_waterTick * 150) & 0x7FFF));
+            glScalef32(g_lmBaseScaleF, g_lmBaseScaleF, g_lmBaseScaleF);
+            emit_lm_group(LM_QUANTUM_RING1, false, 0);
+            glPopMatrix(1);
+
+            // Middle Violet Ring (X spin)
+            glPushMatrix();
+            glRotateXi((s16)((-g_waterTick * 185) & 0x7FFF));
+            glScalef32(g_lmBaseScaleF, g_lmBaseScaleF, g_lmBaseScaleF);
+            emit_lm_group(LM_QUANTUM_RING2, false, 0);
+            glPopMatrix(1);
+
+            // Inner Gold Ring (Z spin)
+            glPushMatrix();
+            glRotateZi((s16)((g_waterTick * 225) & 0x7FFF));
+            glScalef32(g_lmBaseScaleF, g_lmBaseScaleF, g_lmBaseScaleF);
+            emit_lm_group(LM_QUANTUM_RING3, false, 0);
+            glPopMatrix(1);
+
+            // Levitating Prismatic Core (fast Y spin)
+            glPushMatrix();
+            glRotateYi((s16)((g_waterTick * 260) & 0x7FFF));
+            glScalef32(g_lmBaseScaleF, g_lmBaseScaleF, g_lmBaseScaleF);
+            emit_lm_group(LM_QUANTUM_CORE, false, 0);
+            glPopMatrix(1);
+
             glPopMatrix(1);
         }
     }
@@ -1388,8 +2444,16 @@ static void draw_prop_pass(bool wantTranslucent) {
 
 static void draw_avatars_opaque() {
     draw_one_avatar_opaque(0, g_selfX, g_selfZ, g_selfYaw, g_selfWalkPhase, g_selfMoving, g_selfAvatar);
-    for (int i = 0; i < NUM_NPCS; i++) {
-        draw_one_avatar_opaque(1 + i, PLAZA_NPCS[i].x, PLAZA_NPCS[i].z, g_npcYaw[i], 0, false, PLAZA_NPCS[i].avatar);
+    if (g_zone == ZONE_MEADOW) {
+        draw_one_avatar_opaque(1, FLORA_NPC.x, FLORA_NPC.z, g_floraYaw, 0, false, FLORA_NPC.avatar);
+    } else if (g_zone == ZONE_CAVE) {
+        draw_one_avatar_opaque(1, VAEL_NPC.x, VAEL_NPC.z, g_vaelYaw, 0, false, VAEL_NPC.avatar);
+    } else if (g_zone == ZONE_AURORA) {
+        draw_one_avatar_opaque(1, MOCHI_NPC.x, MOCHI_NPC.z, g_mochiYaw, 0, false, MOCHI_NPC.avatar);
+    } else {
+        for (int i = 0; i < NUM_NPCS; i++) {
+            draw_one_avatar_opaque(1 + i, PLAZA_NPCS[i].x, PLAZA_NPCS[i].z, g_npcYaw[i], 0, false, PLAZA_NPCS[i].avatar);
+        }
     }
     for (int i = 0; i < MAX_REMOTES; i++) {
         if (!g_remotes[i].active) continue;
@@ -1405,8 +2469,16 @@ static void draw_avatars_shadows() {
     GFX_SPECULAR_EMISSION = 0;
 
     draw_one_avatar_shadow(g_selfX, g_selfZ, g_selfWalkPhase, g_selfMoving, g_selfAvatar);
-    for (int i = 0; i < NUM_NPCS; i++) {
-        draw_one_avatar_shadow(PLAZA_NPCS[i].x, PLAZA_NPCS[i].z, 0, false, PLAZA_NPCS[i].avatar);
+    if (g_zone == ZONE_MEADOW) {
+        draw_one_avatar_shadow(FLORA_NPC.x, FLORA_NPC.z, 0, false, FLORA_NPC.avatar);
+    } else if (g_zone == ZONE_CAVE) {
+        draw_one_avatar_shadow(VAEL_NPC.x, VAEL_NPC.z, 0, false, VAEL_NPC.avatar);
+    } else if (g_zone == ZONE_AURORA) {
+        draw_one_avatar_shadow(MOCHI_NPC.x, MOCHI_NPC.z, 0, false, MOCHI_NPC.avatar);
+    } else {
+        for (int i = 0; i < NUM_NPCS; i++) {
+            draw_one_avatar_shadow(PLAZA_NPCS[i].x, PLAZA_NPCS[i].z, 0, false, PLAZA_NPCS[i].avatar);
+        }
     }
     for (int i = 0; i < MAX_REMOTES; i++) {
         if (!g_remotes[i].active) continue;

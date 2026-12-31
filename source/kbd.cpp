@@ -210,7 +210,7 @@ static int find_key_at(int page, int px, int py) {
 
 void kbd_init() {
     g_kbdBg = bgInitSub(3, BgType_Text4bpp, BgSize_T_256x256, 20, 0);
-    bgSetPriority(g_kbdBg, 2);
+    bgSetPriority(g_kbdBg, 3);
     REG_BG3HOFS_SUB = 0;
     REG_BG3VOFS_SUB = 0;
 

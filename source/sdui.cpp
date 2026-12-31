@@ -24,6 +24,7 @@
 static const int MAX_TABS = 6;
 static const int MAX_BTNS = 20;
 static const int MAX_BARS = 6;
+static const int MAX_LBLS = 8;
 static const int CHAT_CAP = 64;
 static const int CHAT_ROWS = 20; // screen rows 2..21
 static const int LINE_LEN = 36;
@@ -52,6 +53,12 @@ struct SduiBar {
     char label[32];
 };
 
+struct SduiLbl {
+    u8 x, y, w, color;
+    bool center;
+    char text[36];
+};
+
 static PrintConsole g_topCon;
 static PrintConsole g_subCon;
 static int g_topBg1 = -1;
@@ -63,6 +70,13 @@ static SduiBtn g_btns[MAX_BTNS];
 static int g_btnCount = 0;
 static SduiBar g_bars[MAX_BARS];
 static int g_barCount = 0;
+static SduiLbl g_lbls[MAX_LBLS];
+static int g_lblCount = 0;
+
+static char g_subHintText[LINE_LEN] = "Up/Dn:List L/R:Bar A:Use B:Back";
+static u8 g_subHintColor = 6;
+static u16 g_upRepeatFrames = 0;
+static u16 g_downRepeatFrames = 0;
 
 static char g_hdrText[LINE_LEN];
 static u8 g_hdrColor = 7;
@@ -515,7 +529,7 @@ static void draw_input_row() {
         if (g_inputLen > 30) show = g_inputBuf + (g_inputLen - 30);
         snprintf(line, sizeof(line), "> %.30s", show);
         if (is_world_view_live() && g_inputLen == 0) {
-            con_write_row(&g_topCon, 0, 23, 32, 6, "> D-Pad:Walk A:Talk SEL:ChatLog");
+            con_write_row(&g_topCon, 0, 23, 32, 6, "> D-Pad:Walk L/R:Bar X:Use Y:Inv");
         } else {
             con_write_row(&g_topCon, 0, 23, 32, 7, line);
         }
@@ -524,7 +538,7 @@ static void draw_input_row() {
         fill_strip(g_subBg1, subRow, 8, 40);
         con_write_row(&g_subCon, 0, subRow, 32, 7, line);
     } else {
-        con_write_row(&g_topCon, 0, 23, 32, 6, "L/R:Tabs  Up/Dn:Page  Stylus:Tap");
+        con_write_row(&g_topCon, 0, 23, 32, g_subHintColor, g_subHintText);
     }
 }
 
@@ -570,8 +584,26 @@ static void draw_button_state(const SduiBtn& b, bool pressed) {
     for (int dy = 0; dy < maxH; dy++) {
         con_write_row(&g_subCon, b.x, b.y + dy, b.w, fgColor, "");
     }
-    int labelRow = b.y + (maxH - 1) / 2;
-    con_write_centered(&g_subCon, b.x, labelRow, b.w, fgColor, b.label);
+    if (strncmp(b.id, "hb_slot_", 8) == 0 && maxH >= 4) {
+        // Hotbar slots show ONLY the counter in the bottom-right corner OVER the 32x32 sprite
+        if (b.label[0]) {
+            int len = (int)strlen(b.label);
+            if (len > b.w - 1) len = b.w - 1;
+            int startX = b.x + b.w - 1 - len;
+            if (startX < b.x) startX = b.x;
+            con_write_row(&g_subCon, startX, b.y + maxH - 2, len, 7, b.label);
+        }
+    } else {
+        int labelRow = b.y + (maxH - 1) / 2;
+        con_write_centered(&g_subCon, b.x, labelRow, b.w, fgColor, b.label);
+    }
+}
+
+static void draw_lbl(const SduiLbl& l) {
+    int limitRow = g_kbdVisible ? KBD_INPUT_ROW : 24;
+    if (l.y >= limitRow || l.w == 0) return;
+    if (l.center) con_write_centered(&g_subCon, l.x, l.y, l.w, l.color, l.text);
+    else con_write_row(&g_subCon, l.x, l.y, l.w, l.color, l.text);
 }
 
 static void draw_bar(const SduiBar& bar) {
@@ -606,9 +638,10 @@ static void draw_bar(const SduiBar& bar) {
 }
 
 static void clear_sub_body() {
+    int startRow = g_tabs[0].id[0] ? 3 : 0;
     int endRow = g_kbdVisible ? (KBD_INPUT_ROW - 1) : 23;
-    clear_bg_rows(g_subBg1, 3, endRow);
-    for (int r = 3; r <= endRow; r++) con_clear_row(&g_subCon, r);
+    clear_bg_rows(g_subBg1, startRow, endRow);
+    for (int r = startRow; r <= endRow; r++) con_clear_row(&g_subCon, r);
 }
 
 static void redraw_sub_body() {
@@ -618,6 +651,9 @@ static void redraw_sub_body() {
     }
     for (int i = 0; i < g_barCount; i++) {
         draw_bar(g_bars[i]);
+    }
+    for (int i = 0; i < g_lblCount; i++) {
+        draw_lbl(g_lbls[i]);
     }
 }
 
@@ -668,13 +704,13 @@ void sdui_init() {
     BG_PALETTE[14] = RGB15(1, 1, 2);
     BG_PALETTE[15] = RGB15(30, 30, 31);
 
-    // Bottom Screen: BG0 text (map 29, tile 4), BG1 9-slice UI (map 28, tile 5), BG3 Custom Keyboard (map 20, tile 0)
+    // Bottom Screen: BG0 text (prio 0, topmost over 32x32 sprites), BG1 9-slice UI (prio 2), BG3 Custom Keyboard (prio 3)
     consoleInit(&g_subCon, 0, BgType_Text4bpp, BgSize_T_256x256, 29, 4, false, false);
     consoleSetFont(&g_subCon, &studioFont);
     bgSetPriority(g_subCon.bgId, 0);
 
     g_subBg1 = bgInitSub(1, BgType_Text4bpp, BgSize_T_256x256, 28, 5);
-    bgSetPriority(g_subBg1, 1);
+    bgSetPriority(g_subBg1, 2);
     dmaCopy(ui_tilesTiles, bgGetGfxPtr(g_subBg1), ui_tilesTilesLen);
     clear_bg_rows(g_subBg1, 0, 23);
 
@@ -689,6 +725,8 @@ void sdui_init() {
     memset(g_tabs, 0, sizeof(g_tabs));
     memset(g_btns, 0, sizeof(g_btns));
     memset(g_bars, 0, sizeof(g_bars));
+    memset(g_lbls, 0, sizeof(g_lbls));
+    g_lblCount = 0;
     memset(g_chatLines, 0, sizeof(g_chatLines));
     memset(g_viewLines, 0, sizeof(g_viewLines));
     g_hdrText[0] = '\0';
@@ -710,6 +748,7 @@ void sdui_show_boot_screen() {
     g_authenticated = false;
     g_btnCount = 0;
     g_barCount = 0;
+    g_lblCount = 0;
     g_pressedBtnIdx = -1;
     g_pressedFrames = 0;
     apply_scene("NONE");
@@ -736,7 +775,9 @@ void sdui_prepare_session_screen() {
         draw_input_row();
         g_fadeFrames = 8;
     }
-    draw_tab_bar();
+    if (g_tabs[0].id[0]) {
+        draw_tab_bar();
+    }
     redraw_sub_body();
 }
 
@@ -923,6 +964,32 @@ void sdui_handle_line(const char* rawLine) {
         return;
     }
 
+    if (strcmp(op, "WFISH") == 0) {
+        char* actStr = next_token(cur);
+        bool active = actStr && (atoi(actStr) != 0);
+        int yaw1000 = (cur && cur[0]) ? atoi(cur) : 0;
+        world_set_fishing(active, yaw1000);
+        return;
+    }
+
+    if (strcmp(op, "HINT") == 0) {
+        char* colStr = next_token(cur);
+        g_subHintColor = colStr ? (u8)atoi(colStr) : 6;
+        copy_str(g_subHintText, sizeof(g_subHintText), cur ? cur : "");
+        if (g_authenticated && !g_kbdVisible) draw_input_row();
+        return;
+    }
+
+    if (strcmp(op, "WZONE") == 0) {
+        if (cur && cur[0]) world_set_zone(atoi(cur));
+        return;
+    }
+
+    if (strcmp(op, "WVEINS") == 0) {
+        if (cur && cur[0]) world_set_veins_mask((u8)atoi(cur));
+        return;
+    }
+
     if (strcmp(op, "WCLR") == 0) {
         world_clear_players();
         return;
@@ -930,7 +997,9 @@ void sdui_handle_line(const char* rawLine) {
 
     if (strcmp(op, "WSELF") == 0) {
         char* xStr = next_token(cur);
-        if (xStr && cur) world_set_self(atoi(xStr), atoi(cur));
+        char* zStr = next_token(cur);
+        bool force = (cur && cur[0] && atoi(cur) != 0);
+        if (xStr && zStr) world_set_self(atoi(xStr), atoi(zStr), force);
         return;
     }
 
@@ -1103,12 +1172,46 @@ void sdui_handle_line(const char* rawLine) {
     if (strcmp(op, "CLR") == 0) {
         g_btnCount = 0;
         g_barCount = 0;
+        g_lblCount = 0;
         g_pressedBtnIdx = -1;
         g_pressedFrames = 0;
         if (g_authenticated) {
             clear_sub_body();
             if (g_kbdVisible) draw_input_row();
         }
+        return;
+    }
+
+    if (strcmp(op, "LBL") == 0) {
+        // LBL|<x>|<y>|<w>|<color>|<center 0/1>|<text>
+        char* xStr = next_token(cur);
+        char* yStr = next_token(cur);
+        char* wStr = next_token(cur);
+        char* colStr = next_token(cur);
+        char* ctrStr = next_token(cur);
+        if (!xStr || !yStr || !wStr || !colStr || !ctrStr) return;
+
+        u8 lx = (u8)atoi(xStr);
+        u8 ly = (u8)atoi(yStr);
+        int found = -1;
+        for (int i = 0; i < g_lblCount; i++) {
+            if (g_lbls[i].x == lx && g_lbls[i].y == ly) {
+                found = i;
+                break;
+            }
+        }
+        if (found < 0) {
+            if (g_lblCount >= MAX_LBLS) return;
+            found = g_lblCount++;
+        }
+        SduiLbl& l = g_lbls[found];
+        l.x = lx;
+        l.y = ly;
+        l.w = (u8)atoi(wStr);
+        l.color = (u8)atoi(colStr);
+        l.center = (atoi(ctrStr) != 0);
+        copy_str(l.text, sizeof(l.text), cur ? cur : "");
+        if (g_authenticated) draw_lbl(l);
         return;
     }
 
@@ -1281,16 +1384,10 @@ void sdui_update_input(u32 keysDownMask) {
         touchRead(&tp);
         int tx = tp.px / 8;
         int ty = tp.py / 8;
+        int limitRow = g_kbdVisible ? KBD_INPUT_ROW : 24;
+        bool handled = false;
 
-        if (ty <= 2) {
-            for (int i = 0; i < MAX_TABS; i++) {
-                if (g_tabs[i].id[0] && tx >= TAB_X[i] && tx < TAB_X[i] + TAB_W[i]) {
-                    sfx_play("CLICK");
-                    net_send_line("TAP|%s", g_tabs[i].id);
-                    break;
-                }
-            }
-        } else if (!g_kbdVisible || ty < KBD_INPUT_ROW) {
+        if (ty < limitRow) {
             for (int i = 0; i < g_btnCount; i++) {
                 const SduiBtn& b = g_btns[i];
                 if (b.enabled && tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.h) {
@@ -1299,6 +1396,17 @@ void sdui_update_input(u32 keysDownMask) {
                     draw_button_state(b, true);
                     sfx_play("CLICK");
                     net_send_line("TAP|%s", b.id);
+                    handled = true;
+                    break;
+                }
+            }
+        }
+
+        if (!handled && ty <= 2 && g_tabs[0].id[0]) {
+            for (int i = 0; i < MAX_TABS; i++) {
+                if (g_tabs[i].id[0] && tx >= TAB_X[i] && tx < TAB_X[i] + TAB_W[i]) {
+                    sfx_play("CLICK");
+                    net_send_line("TAP|%s", g_tabs[i].id);
                     break;
                 }
             }
@@ -1322,36 +1430,77 @@ void sdui_update_input(u32 keysDownMask) {
     }
 
     if (is_world_view_live()) {
+        g_upRepeatFrames = 0;
+        g_downRepeatFrames = 0;
+        if (keysDownMask & KEY_X) {
+            sfx_play("CLICK");
+            net_send_line("KEY|X");
+        }
+        if (keysDownMask & KEY_Y) {
+            sfx_play("CLICK");
+            net_send_line("KEY|Y");
+        }
         world_update(keysDownMask, keysHeld(), g_topBg2, &g_topCon);
     } else {
-        if (keysDownMask & KEY_UP) {
-            if (!g_topIsView) {
+        u32 held = keysHeld();
+        if (g_topIsView) {
+            bool fireUp = (keysDownMask & KEY_UP) != 0;
+            bool fireDown = (keysDownMask & KEY_DOWN) != 0;
+            if (held & KEY_UP) {
+                if (++g_upRepeatFrames >= 18 && ((g_upRepeatFrames - 18) % 5 == 0)) fireUp = true;
+            } else {
+                g_upRepeatFrames = 0;
+            }
+            if (held & KEY_DOWN) {
+                if (++g_downRepeatFrames >= 18 && ((g_downRepeatFrames - 18) % 5 == 0)) fireDown = true;
+            } else {
+                g_downRepeatFrames = 0;
+            }
+
+            if (fireUp) {
+                sfx_play("CLICK");
+                net_send_line("KEY|UP");
+            }
+            if (fireDown) {
+                sfx_play("CLICK");
+                net_send_line("KEY|DOWN");
+            }
+            if (keysDownMask & KEY_LEFT) net_send_line("KEY|LEFT");
+            if (keysDownMask & KEY_RIGHT) net_send_line("KEY|RIGHT");
+            if (keysDownMask & KEY_A) {
+                sfx_play("CLICK");
+                net_send_line("KEY|A");
+            }
+            if (keysDownMask & KEY_Y) {
+                sfx_play("CLICK");
+                net_send_line("KEY|Y");
+            }
+            if (keysDownMask & KEY_B) {
+                sfx_play("CLICK");
+                net_send_line("KEY|B");
+            }
+            if (keysDownMask & KEY_X) {
+                sfx_play("CLICK");
+                net_send_line("KEY|X");
+            }
+        } else {
+            g_upRepeatFrames = 0;
+            g_downRepeatFrames = 0;
+            if (keysDownMask & KEY_UP) {
                 int maxScroll = g_chatCount > CHAT_ROWS ? (g_chatCount - CHAT_ROWS) : 0;
                 if (g_chatScroll < maxScroll) {
                     g_chatScroll++;
                     draw_header();
                     draw_chat_rows();
                 }
-            } else {
-                net_send_line("KEY|UP");
             }
-        }
-        if (keysDownMask & KEY_DOWN) {
-            if (!g_topIsView) {
+            if (keysDownMask & KEY_DOWN) {
                 if (g_chatScroll > 0) {
                     g_chatScroll--;
                     draw_header();
                     draw_chat_rows();
                 }
-            } else {
-                net_send_line("KEY|DOWN");
             }
-        }
-        if (keysDownMask & KEY_LEFT) {
-            if (g_topIsView) net_send_line("KEY|LEFT");
-        }
-        if (keysDownMask & KEY_RIGHT) {
-            if (g_topIsView) net_send_line("KEY|RIGHT");
         }
     }
 
